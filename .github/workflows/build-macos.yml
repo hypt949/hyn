@@ -10,7 +10,7 @@ on:
 jobs:
   build-macos:
     name: Build & Test (macOS Apple Silicon)
-    runs-on: macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
