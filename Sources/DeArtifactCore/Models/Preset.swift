@@ -1,0 +1,156 @@
+import Foundation
+
+/// Named parameter preset tailored for popular AI image generators or user workflows.
+public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public var name: String
+    public var subtitle: String
+    public var category: Category
+    public var isBuiltIn: Bool
+    public var parameters: ArtifactParameters
+
+    public enum Category: String, Codable, CaseIterable, Sendable {
+        case model = "생성 모델"
+        case workflow = "목적별"
+        case custom = "사용자 프리셋"
+    }
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        subtitle: String,
+        category: Category,
+        isBuiltIn: Bool = false,
+        parameters: ArtifactParameters
+    ) {
+        self.id = id
+        self.name = name
+        self.subtitle = subtitle
+        self.category = category
+        self.isBuiltIn = isBuiltIn
+        self.parameters = parameters
+    }
+
+    // MARK: - Built-in Model-Specific Presets
+
+    public static let builtInPresets: [ArtifactPreset] = [
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            name: "Balanced Clean",
+            subtitle: "범용 균형 프리셋 (디테일 유지 + 4대 아티팩트 표준 제거)",
+            category: .workflow,
+            isBuiltIn: true,
+            parameters: .default
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
+            name: "Flux.1 (Dev / Schnell)",
+            subtitle: "Flux 특유의 미세 모래 질감(AI Grain)·고주파 샤프닝·약한 VAE 패턴 제거",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.55, sensitivity: 0.50, notchRadius: 2.2, includeChroma: false, lowFreqProtection: 0.16),
+                vae: .init(enabled: true, strength: 0.48, deblock8x8: 0.50, chromaFringe: 0.55, microSquiggle: 0.50),
+                aiGrain: .init(enabled: true, strength: 0.68, chromaDenoise: 0.72, lumaDenoise: 0.62, shadowBoost: 0.75, textureRetention: 0.22),
+                highFrequency: .init(enabled: true, strength: 0.62, deringStrength: 0.50, edgeProtection: 0.84, fineScaleFocus: 0.75, detailRestore: 0.26)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
+            name: "Midjourney v6 / v7",
+            subtitle: "고주파 그릿(Grit)·과샤프닝 링잉 억제 및 자연스러운 필름 질감 보존",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.45, sensitivity: 0.42, notchRadius: 2.0, includeChroma: false, lowFreqProtection: 0.18),
+                vae: .init(enabled: true, strength: 0.40, deblock8x8: 0.35, chromaFringe: 0.65, microSquiggle: 0.35),
+                aiGrain: .init(enabled: true, strength: 0.58, chromaDenoise: 0.78, lumaDenoise: 0.48, shadowBoost: 0.55, textureRetention: 0.28),
+                highFrequency: .init(enabled: true, strength: 0.70, deringStrength: 0.72, edgeProtection: 0.86, fineScaleFocus: 0.68, detailRestore: 0.20)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
+            name: "SDXL / SD 1.5",
+            subtitle: "강한 VAE 8×8 블록·보라/초록 색수차 프린징·체커보드·그림자 색노이즈 집중 제거",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.85, sensitivity: 0.68, notchRadius: 2.8, includeChroma: true, lowFreqProtection: 0.13),
+                vae: .init(enabled: true, strength: 0.82, deblock8x8: 0.85, chromaFringe: 0.88, microSquiggle: 0.62),
+                aiGrain: .init(enabled: true, strength: 0.65, chromaDenoise: 0.90, lumaDenoise: 0.55, shadowBoost: 0.85, textureRetention: 0.14),
+                highFrequency: .init(enabled: true, strength: 0.58, deringStrength: 0.68, edgeProtection: 0.78, fineScaleFocus: 0.60, detailRestore: 0.22)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!,
+            name: "ComfyUI / Upscaler Fix",
+            subtitle: "업스케일러·타일 VAE에서 생기는 강한 체커보드 격자 & 고주파 크런치 제거",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.95, sensitivity: 0.78, notchRadius: 3.2, includeChroma: true, lowFreqProtection: 0.12),
+                vae: .init(enabled: true, strength: 0.72, deblock8x8: 0.80, chromaFringe: 0.75, microSquiggle: 0.55),
+                aiGrain: .init(enabled: true, strength: 0.45, chromaDenoise: 0.68, lumaDenoise: 0.38, shadowBoost: 0.50, textureRetention: 0.18),
+                highFrequency: .init(enabled: true, strength: 0.78, deringStrength: 0.82, edgeProtection: 0.82, fineScaleFocus: 0.72, detailRestore: 0.18)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000006")!,
+            name: "Portrait / Skin Natural",
+            subtitle: "인물 사진용 — 모공·머리카락 보호하면서 피부색 AI 노이즈·VAE 얼룩만 부드럽게 정돈",
+            category: .workflow,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.60, sensitivity: 0.50, notchRadius: 2.2, includeChroma: true, lowFreqProtection: 0.18),
+                vae: .init(enabled: true, strength: 0.55, deblock8x8: 0.55, chromaFringe: 0.72, microSquiggle: 0.48),
+                aiGrain: .init(enabled: true, strength: 0.60, chromaDenoise: 0.88, lumaDenoise: 0.44, shadowBoost: 0.70, textureRetention: 0.32),
+                highFrequency: .init(enabled: true, strength: 0.48, deringStrength: 0.55, edgeProtection: 0.90, fineScaleFocus: 0.78, detailRestore: 0.25)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000007")!,
+            name: "Anime / Illustration",
+            subtitle: "선화(Lineart) 링잉·색번짐·단색 면의 VAE 뭉개짐과 모기 노이즈 제거",
+            category: .workflow,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.75, sensitivity: 0.60, notchRadius: 2.5, includeChroma: true, lowFreqProtection: 0.15),
+                vae: .init(enabled: true, strength: 0.80, deblock8x8: 0.72, chromaFringe: 0.92, microSquiggle: 0.78),
+                aiGrain: .init(enabled: true, strength: 0.68, chromaDenoise: 0.92, lumaDenoise: 0.64, shadowBoost: 0.45, textureRetention: 0.05),
+                highFrequency: .init(enabled: true, strength: 0.65, deringStrength: 0.88, edgeProtection: 0.92, fineScaleFocus: 0.70, detailRestore: 0.30)
+            )
+        )
+    ]
+}
+
+// MARK: - Persistent Custom Preset Store
+
+public final class PresetStore {
+    private let fileURL: URL
+
+    public init(directory: URL? = nil) {
+        let baseDir: URL
+        if let directory {
+            baseDir = directory
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            baseDir = appSupport.appendingPathComponent("DeArtifactStudio", isDirectory: true)
+        }
+        try? FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+        self.fileURL = baseDir.appendingPathComponent("custom_presets.json")
+    }
+
+    public func loadCustomPresets() -> [ArtifactPreset] {
+        guard let data = try? Data(contentsOf: fileURL) else { return [] }
+        let decoder = JSONDecoder()
+        return (try? decoder.decode([ArtifactPreset].self, from: data)) ?? []
+    }
+
+    public func saveCustomPresets(_ presets: [ArtifactPreset]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(presets.filter { !$0.isBuiltIn })
+        try data.write(to: fileURL, options: .atomic)
+    }
+}

@@ -1,0 +1,9 @@
+.DS_Store
+/.build
+/.swiftpm
+/dist
+*.xcodeproj
+xcuserdata/
+verification/verify_dsp
+*.air
+*.metallib

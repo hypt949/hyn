@@ -1,0 +1,292 @@
+import CoreGraphics
+import Foundation
+import Metal
+
+// MARK: - Swift-side Uniform Mirrors (1:1 byte layout with ArtifactKernels.metal)
+
+private struct VAEDeblockUniforms {
+    var strength: Float
+    var threshold: Float
+    var phaseX: Int32
+    var phaseY: Int32
+}
+
+private struct VAEFringeUniforms {
+    var strength: Float
+    var edgeSensitivity: Float
+    var chromaThreshold: Float
+    var pad: Float = 0
+}
+
+private struct VAEGuidedUniforms {
+    var strength: Float
+    var epsilon: Float
+    var radius: Int32
+    var pad: Float = 0
+}
+
+private struct AIGrainChromaUniforms {
+    var strength: Float
+    var sigmaSpatial: Float
+    var sigmaLuma: Float
+    var radius: Int32
+}
+
+private struct AIGrainLumaUniforms {
+    var strength: Float
+    var filterH: Float
+    var shadowBoost: Float
+    var textureRetention: Float
+}
+
+private struct HighFreqUniforms {
+    var strength: Float
+    var deringStrength: Float
+    var edgeProtection: Float
+    var fineScaleWeight: Float
+    var detailRestore: Float
+    var pad0: Float = 0
+    var pad1: Float = 0
+    var pad2: Float = 0
+}
+
+private struct DiffMapUniforms {
+    var amplification: Float
+    var pad0: Float = 0
+    var pad1: Float = 0
+    var pad2: Float = 0
+}
+
+/// GPU Metal compute orchestrator for Stages 2 (VAE), 3 (AI Grain), 4 (High-Frequency & Ringing), and Diagnostic Diff Map.
+public final class MetalArtifactPipeline: @unchecked Sendable {
+    public let context: MetalContext
+
+    public struct GPUOutput: @unchecked Sendable {
+        public let image: CGImage
+        public let diffHeatmap: CGImage?
+        public let vaeMs: Double
+        public let aiGrainMs: Double
+        public let highFreqMs: Double
+    }
+
+    public init(context: MetalContext) {
+        self.context = context
+    }
+
+    public func process(
+        originalImage: CGImage,
+        stage1OutputImage: CGImage,
+        parameters: ArtifactParameters,
+        generateDiffHeatmap: Bool,
+        diffAmplification: Float = 8.0
+    ) throws -> GPUOutput {
+        let width = stage1OutputImage.width
+        let height = stage1OutputImage.height
+
+        let inRGBA = try context.makeTexture(from: stage1OutputImage)
+        let outRGBA = try context.makeTexture(width: width, height: height, pixelFormat: .rgba8Unorm)
+
+        // High-precision float16 ping-pong textures in BT.709 YCbCr space
+        var srcYCC = try context.makeTexture(width: width, height: height, pixelFormat: .rgba16Float)
+        var dstYCC = try context.makeTexture(width: width, height: height, pixelFormat: .rgba16Float)
+
+        // Convert RGBA -> YCbCr
+        try runPass { encoder in
+            encoder.setTexture(inRGBA, index: 0)
+            encoder.setTexture(srcYCC, index: 1)
+            context.dispatch2D(encoder: encoder, pipeline: context.rgbaToYCbCr, width: width, height: height)
+        }
+
+        // MARK: Stage 2 — VAE Artifact Removal (8x8 Deblock + Chroma Fringe + Guided Micro-Squiggle)
+        var vaeMs: Double = 0
+        if parameters.vae.enabled && parameters.vae.strength > 0.001 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let master = parameters.vae.strength
+
+            // 2A. 8x8 Latent Block Deblocking (H + V)
+            let deblockStr = min(1.0, master * parameters.vae.deblock8x8 * 1.15)
+            if deblockStr > 0.005 {
+                var u = VAEDeblockUniforms(
+                    strength: deblockStr,
+                    threshold: 0.08 + 0.10 * deblockStr,
+                    phaseX: Int32(((parameters.vae.gridPhaseX % 8) + 8) % 8),
+                    phaseY: Int32(((parameters.vae.gridPhaseY % 8) + 8) % 8)
+                )
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBytes(&u, length: MemoryLayout<VAEDeblockUniforms>.stride, index: 0)
+                    context.dispatch2D(encoder: encoder, pipeline: context.vaeDeblockHorizontal, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBytes(&u, length: MemoryLayout<VAEDeblockUniforms>.stride, index: 0)
+                    context.dispatch2D(encoder: encoder, pipeline: context.vaeDeblockVertical, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+
+            // 2B. Edge-Guided Chroma Fringe / Color-Bleed Suppression
+            let fringeStr = min(1.0, master * parameters.vae.chromaFringe * 1.15)
+            if fringeStr > 0.005 {
+                var u = VAEFringeUniforms(
+                    strength: fringeStr,
+                    edgeSensitivity: 0.45 + 0.50 * fringeStr,
+                    chromaThreshold: max(0.015, 0.075 - 0.045 * fringeStr)
+                )
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBytes(&u, length: MemoryLayout<VAEFringeUniforms>.stride, index: 0)
+                    context.dispatch2D(encoder: encoder, pipeline: context.vaeChromaFringe, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+
+            // 2C. Guided Micro-Squiggle Smoothing (VAE "worms")
+            let squiggleStr = min(1.0, master * parameters.vae.microSquiggle)
+            if squiggleStr > 0.005 {
+                var u = VAEGuidedUniforms(
+                    strength: squiggleStr * 0.85,
+                    epsilon: 0.0004 + 0.0038 * squiggleStr * squiggleStr,
+                    radius: squiggleStr > 0.55 ? 3 : 2
+                )
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBytes(&u, length: MemoryLayout<VAEGuidedUniforms>.stride, index: 0)
+                    context.dispatch2D(encoder: encoder, pipeline: context.vaeGuidedSmooth, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+
+            vaeMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        }
+
+        // MARK: Stage 3 — AI Grain Removal (Chroma Joint Bilateral + Luma Patch NLM)
+        var aiGrainMs: Double = 0
+        if parameters.aiGrain.enabled && parameters.aiGrain.strength > 0.001 {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let master = parameters.aiGrain.strength
+
+            // 3A. Luma-Guided Chroma Bilateral (eliminates AI color speckle without bleeding edges)
+            let chromaStr = min(1.0, master * parameters.aiGrain.chromaDenoise * 1.15)
+            if chromaStr > 0.005 {
+                let sigmaS: Float = 1.4 + 2.2 * chromaStr
+                var u = AIGrainChromaUniforms(
+                    strength: chromaStr,
+                    sigmaSpatial: sigmaS,
+                    sigmaLuma: 0.055 + 0.065 * chromaStr,
+                    radius: Int32(min(5, max(2, Int(ceil(sigmaS * 1.6)))))
+                )
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBytes(&u, length: MemoryLayout<AIGrainChromaUniforms>.stride, index: 0)
+                    context.dispatch2D(encoder: encoder, pipeline: context.aiGrainChromaBilateral, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+
+            // 3B. Luminance Patch Non-Local Means with Shadow Boost & Texture Retention
+            let lumaStr = min(1.0, master * parameters.aiGrain.lumaDenoise * 1.15)
+            if lumaStr > 0.005 {
+                var u = AIGrainLumaUniforms(
+                    strength: lumaStr,
+                    filterH: 0.014 + 0.058 * lumaStr,
+                    shadowBoost: parameters.aiGrain.shadowBoost,
+                    textureRetention: parameters.aiGrain.textureRetention
+                )
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBytes(&u, length: MemoryLayout<AIGrainLumaUniforms>.stride, index: 0)
+                    context.dispatch2D(encoder: encoder, pipeline: context.aiGrainLumaNLM, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+
+            aiGrainMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        }
+
+        // MARK: Stage 4 — High-Frequency Artifact Suppression, Anti-Ringing & Coherent Detail Restore
+        var highFreqMs: Double = 0
+        if parameters.highFrequency.enabled &&
+            (parameters.highFrequency.strength > 0.001 || parameters.highFrequency.deringStrength > 0.001) {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let tensorTex = try context.makeTexture(width: width, height: height, pixelFormat: .rgba16Float)
+
+            try runPass { encoder in
+                encoder.setTexture(srcYCC, index: 0)
+                encoder.setTexture(tensorTex, index: 1)
+                context.dispatch2D(encoder: encoder, pipeline: context.structureTensor, width: width, height: height)
+            }
+
+            var u = HighFreqUniforms(
+                strength: parameters.highFrequency.strength,
+                deringStrength: parameters.highFrequency.deringStrength,
+                edgeProtection: parameters.highFrequency.edgeProtection,
+                fineScaleWeight: parameters.highFrequency.fineScaleFocus,
+                detailRestore: parameters.highFrequency.detailRestore
+            )
+
+            try runPass { encoder in
+                encoder.setTexture(srcYCC, index: 0)
+                encoder.setTexture(tensorTex, index: 1)
+                encoder.setTexture(dstYCC, index: 2)
+                encoder.setBytes(&u, length: MemoryLayout<HighFreqUniforms>.stride, index: 0)
+                context.dispatch2D(encoder: encoder, pipeline: context.highFreqSuppress, width: width, height: height)
+            }
+            swap(&srcYCC, &dstYCC)
+
+            highFreqMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        }
+
+        // Convert YCbCr -> RGBA8
+        try runPass { encoder in
+            encoder.setTexture(srcYCC, index: 0)
+            encoder.setTexture(outRGBA, index: 1)
+            context.dispatch2D(encoder: encoder, pipeline: context.yCbCrToRGBA, width: width, height: height)
+        }
+
+        let finalImage = try context.makeCGImage(from: outRGBA)
+
+        // Optional Visual Difference Heatmap comparing raw original vs final processed image
+        var diffImage: CGImage? = nil
+        if generateDiffHeatmap {
+            let origTex = try context.makeTexture(from: originalImage)
+            let diffTex = try context.makeTexture(width: width, height: height, pixelFormat: .rgba8Unorm)
+            var u = DiffMapUniforms(amplification: diffAmplification)
+            try runPass { encoder in
+                encoder.setTexture(origTex, index: 0)
+                encoder.setTexture(outRGBA, index: 1)
+                encoder.setTexture(diffTex, index: 2)
+                encoder.setBytes(&u, length: MemoryLayout<DiffMapUniforms>.stride, index: 0)
+                context.dispatch2D(encoder: encoder, pipeline: context.diffMap, width: width, height: height)
+            }
+            diffImage = try context.makeCGImage(from: diffTex)
+        }
+
+        return GPUOutput(
+            image: finalImage,
+            diffHeatmap: diffImage,
+            vaeMs: vaeMs,
+            aiGrainMs: aiGrainMs,
+            highFreqMs: highFreqMs
+        )
+    }
+
+    private func runPass(_ encode: (MTLComputeCommandEncoder) -> Void) throws {
+        guard let cmd = context.commandQueue.makeCommandBuffer(),
+              let encoder = cmd.makeComputeCommandEncoder() else {
+            throw MetalEngineError.commandQueueFailed
+        }
+        encode(encoder)
+        encoder.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+    }
+}

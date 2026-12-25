@@ -1,0 +1,48 @@
+name: Build macOS App & DMG
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: Build & Test (macOS Apple Silicon)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift & Xcode versions
+        run: |
+          swift --version
+          xcodebuild -version || true
+
+      - name: Install Pillow for AppIcon.icns generation
+        run: |
+          python3 -m pip install --quiet pillow || true
+
+      - name: Run Swift unit tests
+        run: swift test
+
+      - name: Build DeArtifact Studio.app & DMG
+        run: |
+          chmod +x scripts/build_app.sh scripts/generate_icon.py
+          ./scripts/build_app.sh --dmg
+
+      - name: Archive .app bundle (macOS ditto)
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/DeArtifact Studio.app" "dist/DeArtifactStudio-macOS-App.zip"
+          ls -lh dist/
+
+      - name: Upload macOS DMG & App Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeArtifactStudio-macOS
+          path: |
+            dist/DeArtifactStudio-*.dmg
+            dist/DeArtifactStudio-macOS-App.zip
+          retention-days: 30
