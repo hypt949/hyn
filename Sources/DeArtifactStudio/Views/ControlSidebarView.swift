@@ -10,6 +10,11 @@ public struct ControlSidebarView: View {
     @State private var expandGrainExpert = false
     @State private var expandHFExpert = false
     @State private var expandCoreML = false
+    @State private var lensDeviceID = LensDevice.generic.id
+    @State private var lensCamera = LensCamera.main
+    @State private var customLensDevices = LensDeviceStore().load()
+    @State private var newLensName = ""
+    private let lensStore = LensDeviceStore()
 
     public init(viewModel: StudioViewModel) {
         self.viewModel = viewModel
@@ -36,6 +41,75 @@ public struct ControlSidebarView: View {
         }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
+    private var customLens: CustomLensDevice? {
+        customLensDevices.first { "custom:" + $0.name == lensDeviceID }
+    }
+
+    private var lensDevice: LensDevice {
+        LensDevice.phones.first { $0.id == lensDeviceID } ?? .generic
+    }
+
+    @ViewBuilder
+    private func lensDevicePicker(_ l: Binding<LensSettings>) -> some View {
+        Picker("기종", selection: Binding(get: { lensDeviceID }, set: { id in
+            lensDeviceID = id
+            if let custom = customLens {
+                l.wrappedValue = custom.settings
+                return
+            }
+            if !lensDevice.cameras.contains(lensCamera) { lensCamera = .main }
+            l.wrappedValue = lensDevice.settings(for: lensCamera)
+        })) {
+            Text(LensDevice.generic.id).tag(LensDevice.generic.id)
+            ForEach(LensDevice.phones) { Text($0.id).tag($0.id) }
+            ForEach(customLensDevices) { Text("★ " + $0.name).tag("custom:" + $0.name) }
+        }
+        if customLens == nil {
+            // Buttons rather than a segmented picker so re-tapping restores the values.
+            HStack {
+                ForEach(lensDevice.cameras, id: \.self) { camera in
+                    Button(camera.rawValue) {
+                        lensCamera = camera
+                        l.wrappedValue = lensDevice.settings(for: camera)
+                    }
+                    .tint(camera == lensCamera ? Color.accentColor : nil)
+                    .fontWeight(camera == lensCamera ? .bold : .regular)
+                    .buttonStyle(.bordered)
+                }
+            }.controlSize(.small)
+        }
+        if l.wrappedValue != (customLens?.settings ?? lensDevice.settings(for: lensCamera)) {
+            Text("선택한 기종 값에서 직접 조절한 상태입니다.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if lensDevice != .generic && customLens == nil {
+            Text("기종 값은 실측이 아닌 추정값입니다.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func lensDeviceSaver(_ lens: LensSettings) -> some View {
+        HStack {
+            TextField("내 기종 이름", text: $newLensName)
+            Button("저장") {
+                let name = newLensName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let list = try? lensStore.save(name: name, settings: lens) else { return }
+                customLensDevices = list
+                lensDeviceID = "custom:" + name
+                newLensName = ""
+            }
+            .disabled(newLensName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }.controlSize(.small)
+        if let custom = customLens {
+            Button("‘\(custom.name)’ 삭제", role: .destructive) {
+                guard let list = try? lensStore.delete(name: custom.name) else { return }
+                customLensDevices = list
+                lensDeviceID = LensDevice.generic.id
+            }.controlSize(.small)
+        }
+    }
+
     private var lensCard: some View {
         let l = Binding<LensSettings>(
             get: { viewModel.parameters.lens ?? LensSettings() },
@@ -47,15 +121,12 @@ public struct ControlSidebarView: View {
                 Label("렌즈 시뮬레이션", systemImage: "camera.aperture").font(.headline)
             }.toggleStyle(.switch)
             if viewModel.parameters.lens?.enabled == true {
-                HStack {
-                    Button("광각") { l.wrappedValue = .wide }
-                    Button("표준") { l.wrappedValue = LensSettings() }
-                    Button("망원") { l.wrappedValue = .tele }
-                }.controlSize(.small)
+                lensDevicePicker(l)
                 SliderRow("왜곡  − 핀쿠션 / + 배럴", value: l.distortion, in: -1...1, defaultValue: 0.08)
                 SliderRow("주변부 광량 저하", value: l.falloff, defaultValue: 0.23)
                 SliderRow("색수차", value: l.aberration, defaultValue: 0.12)
                 SliderRow("주변부 흐림", value: l.softness, defaultValue: 0.22)
+                lensDeviceSaver(l.wrappedValue)
             }
         }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
