@@ -528,7 +528,10 @@ public struct ComparisonCanvasView: View {
 extension View {
     /// Keeps the part of the view left of the split curtain.
     func curtainClip(container: CGSize, split: CGFloat) -> some View {
-        mask(alignment: .leading) {
+        // The image can be narrower or wider than the container, so give the
+        // mask the container's bounds: its leading edge then matches the divider's.
+        frame(width: container.width, height: container.height)
+        .mask(alignment: .leading) {
             Rectangle()
                 .frame(width: max(0, container.width * split))
         }

@@ -496,13 +496,16 @@ public final class StudioViewModel: ObservableObject {
             }
 
             self.isBatchRunning = false
-            self.statusMessage = "배치 처리 완료 (\(self.batchCompletedCount)/\(self.batchItems.count))"
+            let outcome = Task.isCancelled ? "중단" : "완료"
+            self.statusMessage = "배치 처리 \(outcome) (\(self.batchCompletedCount)/\(self.batchItems.count))"
         }
     }
 
     public func cancelBatchProcessing() {
+        // The file in flight cannot be interrupted. The batch task unlocks the
+        // queue when it finishes, so item indices stay valid until then.
         batchTask?.cancel()
-        isBatchRunning = false
+        statusMessage = "중단 중... 처리 중인 파일을 마치면 멈춥니다."
     }
 
     public func revealBatchOutputInFinder() {
