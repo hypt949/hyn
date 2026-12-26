@@ -109,6 +109,10 @@ public enum ImageIOHelper {
                 if k == kCGImagePropertyOrientation { continue }
                 props[k] = v
             }
+            if var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+                tiff.removeValue(forKey: kCGImagePropertyTIFFOrientation)
+                props[kCGImagePropertyTIFFDictionary] = tiff
+            }
         }
         if settings.format.supportsQuality {
             props[kCGImageDestinationLossyCompressionQuality] = settings.quality
