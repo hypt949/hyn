@@ -122,10 +122,7 @@ public struct ComparisonCanvasView: View {
                         .interpolation(viewModel.zoomScale >= 2.0 ? .none : .high)
                         .frame(width: renderW, height: renderH)
                         .offset(viewModel.panOffset)
-                        .mask(alignment: .leading) {
-                            Rectangle()
-                                .frame(width: max(0, containerSize.width * viewModel.splitPosition))
-                        }
+                        .curtainClip(container: containerSize, split: viewModel.splitPosition)
                 }
 
                 // Curtain divider line + draggable thumb
@@ -525,6 +522,16 @@ public struct ComparisonCanvasView: View {
             }
         }
         return !providers.isEmpty
+    }
+}
+
+extension View {
+    /// Keeps the part of the view left of the split curtain.
+    func curtainClip(container: CGSize, split: CGFloat) -> some View {
+        mask(alignment: .leading) {
+            Rectangle()
+                .frame(width: max(0, container.width * split))
+        }
     }
 }
 

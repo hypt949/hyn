@@ -44,7 +44,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DeArtifactStudioTests",
-            dependencies: ["DeArtifactCore"],
+            dependencies: ["DeArtifactCore", "DeArtifactStudio"],
             path: "Tests/DeArtifactStudioTests"
         )
     ]
