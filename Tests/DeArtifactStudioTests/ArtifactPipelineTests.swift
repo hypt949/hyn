@@ -21,6 +21,13 @@ final class ArtifactPipelineTests: XCTestCase {
         XCTAssertEqual(out.image.width, 256)
         XCTAssertEqual(out.image.height, 256)
         XCTAssertGreaterThan(out.inspection.detectedPeaks.count, 0, "Expected periodic checkerboard spikes to be detected")
+        XCTAssertLessThan(out.inspection.peaksAfter.count, out.inspection.detectedPeaks.count)
+        var disabled = settings
+        disabled.enabled = false
+        let bypass = try processor.process(image: demo.image, settings: disabled).inspection
+        XCTAssertEqual(bypass.detectedPeaks.map(\.id), bypass.peaksAfter.map(\.id))
+        XCTAssertEqual(bypass.attenuationDB, 0)
+        XCTAssertGreaterThan(out.inspection.attenuationDB, 0)
         XCTAssertLessThan(
             out.inspection.severityAfter,
             out.inspection.severityBefore,

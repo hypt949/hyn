@@ -203,6 +203,8 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
         var magAfter = magBefore
         let severityBefore = detection.severityScore
         var severityAfter = severityBefore
+        var peaksAfter = detection.peaks
+        var attenuationDB = 0.0
 
         if applyNotch && !detection.peaks.isEmpty {
             let hw = fftW / 2
@@ -221,12 +223,17 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
 
             if captureInspection {
                 magAfter = computeCenteredLogMagnitude(real: real, imag: imag, width: fftW, height: fftH)
-                severityAfter = computeSeverityFromPeaks(
-                    centeredLogMag: magAfter,
-                    peaks: detection.peaks,
-                    width: fftW,
-                    height: fftH
-                )
+                let residual = detectPeaksAndBuildMask(centeredLogMag: magAfter, width: fftW,
+                                                       height: fftH, settings: settings, buildMask: false)
+                peaksAfter = residual.peaks
+                severityAfter = residual.severityScore
+                // Mean amplitude attenuation at the original peak coordinates.
+                for peak in detection.peaks {
+                    let x = Int(peak.normalizedX * Double(fftW))
+                    let y = Int(peak.normalizedY * Double(fftH))
+                    attenuationDB -= 20 * log10(Double(detection.mask[y * fftW + x]))
+                }
+                attenuationDB /= Double(detection.peaks.count)
             }
 
             // Inverse 2D FFT + exact 1 / (fftW * fftH) normalization
@@ -262,6 +269,8 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
             beforeSpectrum: beforeImg,
             afterSpectrum: afterImg,
             detectedPeaks: detection.peaks,
+            peaksAfter: peaksAfter,
+            attenuationDB: attenuationDB,
             severityBefore: severityBefore,
             severityAfter: severityAfter,
             fftSize: max(fftW, fftH)
@@ -395,10 +404,11 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
         centeredLogMag mag: [Float],
         width: Int,
         height: Int,
-        settings: CheckerboardSettings
+        settings: CheckerboardSettings,
+        buildMask: Bool = true
     ) -> PeakDetectionResult {
         let n = width * height
-        var mask = [Float](repeating: 1.0, count: n)
+
 
         let hw = width / 2
         let hh = height / 2
@@ -525,6 +535,19 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
             rawPeaks = Array(rawPeaks.prefix(48))
         }
 
+        let freqPeaks = rawPeaks.map {
+            FrequencyPeak(
+                normalizedX: Double($0.x) / Double(width),
+                normalizedY: Double($0.y) / Double(height),
+                prominenceZ: $0.z,
+                isHarmonicGrid: $0.isHarmonic
+            )
+        }
+
+        let severity = computeSeverityScore(rawExcessSum: rawPeaks.reduce(0.0) { $0 + Double($1.excess * ($1.isHarmonic ? 1.4 : 1.0)) })
+
+        guard buildMask else { return PeakDetectionResult(mask: [], peaks: freqPeaks, severityScore: severity) }
+        var mask = [Float](repeating: 1.0, count: n)
         // Paint Gaussian notch attenuation for every detected peak
         let notchRad = Int(ceilf(sigma * 3.0))
         let inv2s2 = 1.0 / (2.0 * sigma * sigma)
@@ -559,17 +582,6 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
             }
         }
 
-        let freqPeaks = rawPeaks.map {
-            FrequencyPeak(
-                normalizedX: Double($0.x) / Double(width),
-                normalizedY: Double($0.y) / Double(height),
-                prominenceZ: $0.z,
-                isHarmonicGrid: $0.isHarmonic
-            )
-        }
-
-        let severity = computeSeverityScore(rawExcessSum: rawPeaks.reduce(0.0) { $0 + Double($1.excess * ($1.isHarmonic ? 1.4 : 1.0)) })
-
         return PeakDetectionResult(mask: mask, peaks: freqPeaks, severityScore: severity)
     }
 
@@ -577,34 +589,6 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
         // Maps cumulative peak prominence to intuitive 0...100 severity gauge
         let normalized = 1.0 - exp(-rawExcessSum / 14.0)
         return min(100.0, max(0.0, normalized * 100.0))
-    }
-
-    private func computeSeverityFromPeaks(
-        centeredLogMag mag: [Float],
-        peaks: [FrequencyPeak],
-        width: Int,
-        height: Int
-    ) -> Double {
-        guard !peaks.isEmpty else { return 0 }
-        var excessSum = 0.0
-        for p in peaks {
-            let cx = min(width - 1, max(0, Int(round(p.normalizedX * Double(width)))))
-            let cy = min(height - 1, max(0, Int(round(p.normalizedY * Double(height)))))
-            let centerVal = mag[cy * width + cx]
-            var ringSum: Float = 0
-            var ringCnt: Float = 0
-            for oy in -4...4 {
-                for ox in -4...4 where abs(ox) > 1 || abs(oy) > 1 {
-                    let ny = (cy + oy + height) % height
-                    let nx = (cx + ox + width) % width
-                    ringSum += mag[ny * width + nx]
-                    ringCnt += 1
-                }
-            }
-            let excess = max(0, centerVal - (ringSum / max(1, ringCnt)))
-            excessSum += Double(excess * (p.isHarmonicGrid ? 1.4 : 1.0))
-        }
-        return computeSeverityScore(rawExcessSum: excessSum)
     }
 
     // MARK: - Spectrum Visualization Renderer

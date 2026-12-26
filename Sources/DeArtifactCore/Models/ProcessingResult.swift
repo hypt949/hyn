@@ -33,6 +33,8 @@ public struct FFTInspectionData: @unchecked Sendable {
     public let beforeSpectrum: CGImage
     public let afterSpectrum: CGImage
     public let detectedPeaks: [FrequencyPeak]
+    public let peaksAfter: [FrequencyPeak]
+    public let attenuationDB: Double
     /// Estimated checkerboard severity before processing (0...100)
     public let severityBefore: Double
     /// Estimated checkerboard severity after processing (0...100)
@@ -43,6 +45,8 @@ public struct FFTInspectionData: @unchecked Sendable {
         beforeSpectrum: CGImage,
         afterSpectrum: CGImage,
         detectedPeaks: [FrequencyPeak],
+        peaksAfter: [FrequencyPeak] = [],
+        attenuationDB: Double = 0,
         severityBefore: Double,
         severityAfter: Double,
         fftSize: Int
@@ -50,6 +54,8 @@ public struct FFTInspectionData: @unchecked Sendable {
         self.beforeSpectrum = beforeSpectrum
         self.afterSpectrum = afterSpectrum
         self.detectedPeaks = detectedPeaks
+        self.peaksAfter = peaksAfter
+        self.attenuationDB = attenuationDB
         self.severityBefore = severityBefore
         self.severityAfter = severityAfter
         self.fftSize = fftSize

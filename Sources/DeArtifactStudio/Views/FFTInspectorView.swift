@@ -60,10 +60,10 @@ public struct FFTInspectorView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 12) {
                             metricCard(
-                                title: "검출된 주기 피크",
-                                value: "\(fft.detectedPeaks.count) 개",
-                                subtitle: "고조파 격자: \(fft.detectedPeaks.filter(\.isHarmonicGrid).count)개",
-                                color: fft.detectedPeaks.isEmpty ? .green : .purple
+                                title: "검출 피크 · 전 → 후",
+                                value: "\(fft.detectedPeaks.count) → \(fft.peaksAfter.count)개",
+                                subtitle: "고조파 \(fft.detectedPeaks.filter(\.isHarmonicGrid).count) → \(fft.peaksAfter.filter(\.isHarmonicGrid).count)개",
+                                color: fft.peaksAfter.isEmpty ? .green : .purple
                             )
 
                             metricCard(
@@ -81,12 +81,10 @@ public struct FFTInspectorView: View {
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 Spacer()
-                                let delta = max(0, fft.severityBefore - fft.severityAfter)
-                                if delta > 0.5 {
-                                    Text(String(format: "-%.0f%% 감소", delta))
-                                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(.green)
-                                }
+                                Text(String(format: "평균 감쇠 %.1f dB", fft.attenuationDB))
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundStyle(.cyan)
+                                    .help("원본 피크 위치의 평균 진폭 감쇠량입니다. 피크 수가 같아도 강도는 줄어들 수 있습니다.")
                             }
 
                             severityBar(label: "Before", value: fft.severityBefore, color: .orange)
@@ -172,7 +170,7 @@ public struct FFTInspectorView: View {
 
                 // Detected checkerboard peak reticles
                 if viewModel.showFFTPeakMarkers {
-                    ForEach(fft.detectedPeaks) { peak in
+                    ForEach(visiblePeaks(fft)) { peak in
                         Circle()
                             .strokeBorder(peak.isHarmonicGrid ? Color.red : Color.yellow, lineWidth: 1.2)
                             .frame(width: peak.isHarmonicGrid ? 11 : 8, height: peak.isHarmonicGrid ? 11 : 8)
@@ -183,6 +181,16 @@ public struct FFTInspectorView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func visiblePeaks(_ fft: FFTInspectionData) -> [FrequencyPeak] {
+        switch viewModel.fftSpectrumMode {
+        case .before: return fft.detectedPeaks
+        case .after: return fft.peaksAfter
+        case .split:
+            return fft.detectedPeaks.filter { $0.normalizedX < Double(fftSplit) }
+                + fft.peaksAfter.filter { $0.normalizedX >= Double(fftSplit) }
         }
     }
 
