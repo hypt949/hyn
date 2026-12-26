@@ -725,6 +725,20 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
     dst.write(float4(y,c.yzw),id);
 }
 
+// Catmull-Rom resampling: bilinear visibly softens the whole frame when remapped.
+// pos is in pixels; an exact pixel center returns that pixel unchanged.
+static float4 sampleSharp(texture2d<float,access::sample> src,float2 pos) {
+    float2 base = floor(pos-.5f), t = pos-.5f-base;
+    float2 w[4] = {t*(-.5f+t*(1.f-.5f*t)), 1.f+t*t*(-2.5f+1.5f*t),
+                   t*(.5f+t*(2.f-1.5f*t)), t*t*(-.5f+.5f*t)};
+    int2 limit = int2(src.get_width(),src.get_height())-1;
+    float4 sum = 0;
+    for (int y=0;y<4;y++)
+        for (int x=0;x<4;x++)
+            sum += src.read(uint2(clamp(int2(base)+int2(x-1,y-1),int2(0),limit)))*w[x].x*w[y].y;
+    return sum;
+}
+
 kernel void lensRender(texture2d<float,access::sample> src [[texture(0)]],
                        texture2d<float,access::write> dst [[texture(1)]],
                        constant float4 &u [[buffer(0)]],
@@ -737,8 +751,8 @@ kernel void lensRender(texture2d<float,access::sample> src [[texture(0)]],
     float k = -.09f*u.x;
     float2 pos = size*.5f + v*(1-k*r2)/(1-min(k,0.f));
     float2 shift = v*r2*u.z*.003f;
-    float4 c = src.sample(s,pos);
-    float4 red = src.sample(s,pos+shift), blue = src.sample(s,pos-shift);
+    float4 c = sampleSharp(src,pos);
+    float4 red = sampleSharp(src,pos+shift), blue = sampleSharp(src,pos-shift);
     c.r = red.r; c.b = blue.b;
     float blur = u.w*r2;
     float2 dx = float2(1.6f*blur,0), dy = dx.yx;

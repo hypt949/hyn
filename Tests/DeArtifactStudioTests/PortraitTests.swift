@@ -68,6 +68,37 @@ final class PortraitTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(ArtifactParameters.self, from: JSONEncoder().encode(p)), p)
     }
 
+    func testDistortionKeepsFineDetail() throws {
+        var bytes = [UInt8]()
+        for _ in 0..<96 {
+            for x in 0..<96 {
+                let v: UInt8 = (x / 2) % 2 == 1 ? 200 : 60
+                bytes += [v, v, v, 255]
+            }
+        }
+        let stripes = try XCTUnwrap(CGImage(width: 96, height: 96, bitsPerComponent: 8,
+            bitsPerPixel: 32, bytesPerRow: 384, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil,
+            shouldInterpolate: false, intent: .defaultIntent))
+        // Variance of the red channel away from the border.
+        func contrast(_ pixels: [UInt8]) -> Double {
+            let values = (8..<88).flatMap { y in (8..<88).map { x in Double(pixels[(y*96+x)*4]) } }
+            let mean = values.reduce(0, +) / Double(values.count)
+            return values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count)
+        }
+        var p = ArtifactParameters.bypass
+        let base = try render(p, image: stripes)
+        var lens = LensSettings()
+        lens.distortion = 0.08
+        lens.falloff = 0
+        lens.aberration = 0
+        lens.softness = 0
+        p.lens = lens
+        // Bilinear resampling keeps about 0.83 here, Catmull-Rom about 0.97.
+        XCTAssertGreaterThan(contrast(try render(p, image: stripes)) / contrast(base), 0.92)
+    }
+
     func testPortraitFixture() throws {
         guard let path = ProcessInfo.processInfo.environment["HYN_FACE_FIXTURE"] else {
             throw XCTSkip("Set HYN_FACE_FIXTURE to a portrait photo for Vision integration.")
