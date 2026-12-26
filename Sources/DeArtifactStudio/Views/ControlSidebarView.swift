@@ -98,6 +98,7 @@ public struct ControlSidebarView: View {
 
             ScrollView {
                 VStack(spacing: 12) {
+                    ScenePanel(vm: viewModel)
                     portraitCard
                     lensCard
                     photoCard

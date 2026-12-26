@@ -59,6 +59,7 @@ private struct DiffMapUniforms {
 
 /// GPU Metal compute orchestrator for Stages 2 (VAE), 3 (AI Grain), 4 (High-Frequency & Ringing), and Diagnostic Diff Map.
 public final class MetalArtifactPipeline: @unchecked Sendable {
+    private let analysis = SceneAnalysis()
     public let context: MetalContext
 
     public struct GPUOutput: @unchecked Sendable {
@@ -77,6 +78,7 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
         originalImage: CGImage,
         stage1OutputImage: CGImage,
         parameters: ArtifactParameters,
+        patches: [LocalPatch] = [],
         generateDiffHeatmap: Bool,
         diffAmplification: Float = 8.0
     ) throws -> GPUOutput {
@@ -85,7 +87,7 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
 
         let vae = parameters.vae
         var px = vae.gridPhaseX, py = vae.gridPhaseY
-        let inRGBA = try context.makeTexture(from: stage1OutputImage) { bytes in
+        var inRGBA = try context.makeTexture(from: stage1OutputImage) { bytes in
             guard vae.automaticGrid == true, vae.enabled, vae.strength * vae.deblock8x8 > 0 else { return }
             px = GridPhase.detect(bytes, length: width, lines: height, step: 4, row: width * 4) ?? px
             py = GridPhase.detect(bytes, length: height, lines: width, step: width * 4, row: 4) ?? py
@@ -273,7 +275,7 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
                                      portrait.faceOnly ? Float(faces.count) : -1)
                 if faces.isEmpty { faces.append(.zero) }
                 let original = try context.makeTexture(from: originalImage)
-                let mask = portrait.faceOnly ? try PortraitSettings.personMask(originalImage, context: context) : original
+                let mask = portrait.faceOnly ? try analysis.mask(originalImage, context) : original
                 try runPass { encoder in
                     encoder.setTexture(srcYCC, index: 0)
                     encoder.setTexture(dstYCC, index: 1)
@@ -297,6 +299,47 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
             context.dispatch2D(encoder: encoder, pipeline: context.yCbCrToRGBA, width: width, height: height)
         }
 
+        if let s = parameters.scene, s.enabled {
+            let start = CFAbsoluteTimeGetCurrent()
+            if max(s.texture,s.echoes,s.flyaway,s.halo,s.iris,s.glint,s.lashes,s.shine,s.mouth) > 0 {
+                let matte = max(s.flyaway,s.halo) > 0 ? try analysis.mask(originalImage, context) : outRGBA
+                var eyes = [SIMD4<Float>]()
+                if max(s.iris,s.lashes,s.glint,s.shine,s.mouth) > 0 {
+                    eyes = try analysis.eyes(originalImage, texture: context.makeTexture(from: originalImage))
+                }
+                let controls = [SIMD4(s.texture,s.echoes,s.flyaway,s.halo),
+                                SIMD4(s.iris,s.glint,s.lashes,Float(eyes.count/5)),
+                                SIMD4(s.shine,s.mouth,0,0)]
+                if eyes.isEmpty { eyes.append(.zero) }
+                try runPass { enc in
+                    enc.setTexture(outRGBA, index: 0)
+                    enc.setTexture(inRGBA, index: 1)
+                    enc.setTexture(matte, index: 2)
+                    controls.withUnsafeBytes { enc.setBytes($0.baseAddress!, length: $0.count, index: 0) }
+                    eyes.withUnsafeBytes { enc.setBytes($0.baseAddress!, length: $0.count, index: 1) }
+                    context.dispatch2D(encoder: enc, pipeline: context.cleanDetails, width: width, height: height)
+                }
+                swap(&outRGBA,&inRGBA)
+            }
+            if max(s.tone,s.highlights,s.shadows,s.defocus,s.motion,s.contact,abs(s.vertical),abs(s.horizontal)) > 0 {
+                let useDepth = s.defocus > 0 || s.contact > 0
+                let depth = useDepth ? try analysis.depth(originalImage,context) : outRGBA
+                let controls = [SIMD4(s.tone,s.highlights,s.shadows,s.defocus),
+                                SIMD4(s.focus,s.focusBand,s.bokeh,s.motion),
+                                SIMD4(s.angle * .pi / 180,s.vertical,s.horizontal,useDepth ? 1 : 0),
+                                SIMD4(s.contact,s.direction * .pi / 180,0,0)]
+                try runPass { enc in
+                    enc.setTexture(outRGBA, index: 0)
+                    enc.setTexture(inRGBA, index: 1)
+                    enc.setTexture(depth, index: 2)
+                    controls.withUnsafeBytes { enc.setBytes($0.baseAddress!, length: $0.count, index: 0) }
+                    context.dispatch2D(encoder: enc, pipeline: context.sceneOptics, width: width, height: height)
+                }
+                swap(&outRGBA,&inRGBA)
+            }
+            highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
         if let lens = parameters.lens, lens.enabled {
             let start = CFAbsoluteTimeGetCurrent()
             var u = SIMD4<Float>(lens.distortion, lens.falloff, lens.aberration, lens.softness)
@@ -306,27 +349,35 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
                 encoder.setBytes(&u, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
                 context.dispatch2D(encoder: encoder, pipeline: context.lensRender, width: width, height: height)
             }
-            outRGBA = inRGBA
+            swap(&outRGBA,&inRGBA)
             highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
+        if !patches.isEmpty {
+            var edits = [SIMD4<Float>]()
+            for patch in patches.prefix(120) {
+                edits.append(SIMD4(patch.from.x,patch.from.y,patch.to.x,patch.to.y))
+                let mode = LocalPatch.Mode.allCases.firstIndex(of: patch.mode)!
+                edits.append(SIMD4(patch.radius,patch.strength,Float(mode),0))
+                edits.append(SIMD4(patch.rotation * .pi / 180,patch.aspect,patch.scale,patch.mirror ? -1 : 1))
+            }
+            var count = UInt32(edits.count/3)
+            try runPass { enc in
+                enc.setTexture(outRGBA, index: 0)
+                enc.setTexture(inRGBA, index: 1)
+                guard let buffer = context.device.makeBuffer(bytes: edits, length: edits.count * MemoryLayout<SIMD4<Float>>.stride) else {
+                    throw MetalEngineError.textureCreationFailed
+                }
+                enc.setBuffer(buffer, offset: 0, index: 0)
+                enc.setBytes(&count, length: 4, index: 1)
+                context.dispatch2D(encoder: enc, pipeline: context.localRetouch, width: width, height: height)
+            }
+            swap(&outRGBA,&inRGBA)
         }
 
         let finalImage = try context.makeCGImage(from: outRGBA)
 
-        // Optional Visual Difference Heatmap comparing raw original vs final processed image
-        var diffImage: CGImage? = nil
-        if generateDiffHeatmap {
-            let origTex = try context.makeTexture(from: originalImage)
-            let diffTex = try context.makeTexture(width: width, height: height, pixelFormat: .rgba8Unorm)
-            var u = DiffMapUniforms(amplification: diffAmplification)
-            try runPass { encoder in
-                encoder.setTexture(origTex, index: 0)
-                encoder.setTexture(outRGBA, index: 1)
-                encoder.setTexture(diffTex, index: 2)
-                encoder.setBytes(&u, length: MemoryLayout<DiffMapUniforms>.stride, index: 0)
-                context.dispatch2D(encoder: encoder, pipeline: context.diffMap, width: width, height: height)
-            }
-            diffImage = try context.makeCGImage(from: diffTex)
-        }
+        let diffImage = generateDiffHeatmap ? try difference(originalImage, finalImage, diffAmplification) : nil
 
         return GPUOutput(
             image: finalImage,
@@ -337,12 +388,30 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
         )
     }
 
-    private func runPass(_ encode: (MTLComputeCommandEncoder) -> Void) throws {
+    func difference(_ original: CGImage, _ final: CGImage, _ gain: Float) throws -> CGImage {
+        guard original.width == final.width, original.height == final.height else {
+            throw MetalEngineError.imageConversionFailed
+        }
+        let before = try context.makeTexture(from: original)
+        let after = try context.makeTexture(from: final)
+        let diff = try context.makeTexture(width: final.width, height: final.height, pixelFormat: .rgba8Unorm)
+        var u = DiffMapUniforms(amplification: gain)
+        try runPass { encoder in
+            encoder.setTexture(before, index: 0)
+            encoder.setTexture(after, index: 1)
+            encoder.setTexture(diff, index: 2)
+            encoder.setBytes(&u, length: MemoryLayout<DiffMapUniforms>.stride, index: 0)
+            context.dispatch2D(encoder: encoder, pipeline: context.diffMap, width: final.width, height: final.height)
+        }
+        return try context.makeCGImage(from: diff)
+    }
+
+    private func runPass(_ encode: (MTLComputeCommandEncoder) throws -> Void) throws {
         guard let cmd = context.commandQueue.makeCommandBuffer(),
               let encoder = cmd.makeComputeCommandEncoder() else {
             throw MetalEngineError.commandQueueFailed
         }
-        encode(encoder)
+        try encode(encoder)
         encoder.endEncoding()
         cmd.commit()
         cmd.waitUntilCompleted()

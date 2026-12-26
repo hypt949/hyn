@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
 public struct ComparisonCanvasView: View {
     @ObservedObject var viewModel: StudioViewModel
 
+    @State private var pointer: CGPoint?
+    @State private var keyMonitor: Any?
     @State private var isDropTargeted = false
     @State private var dragStartPan: CGSize?
     @State private var pinchStartScale: CGFloat?
@@ -25,7 +27,7 @@ public struct ComparisonCanvasView: View {
             if let original = viewModel.previewSourceImage {
                 let processed = viewModel.processedImage ?? original
                 ZStack {
-                    switch viewModel.comparisonMode {
+                    switch viewModel.isHoldingOriginal ? .split : viewModel.comparisonMode {
                     case .split:
                         splitCurtainView(original: original, processed: processed)
                     case .sideBySide:
@@ -64,6 +66,29 @@ public struct ComparisonCanvasView: View {
                     }
             }
         }
+        .onAppear {
+            guard keyMonitor == nil else { return }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+                guard event.keyCode == 42 || event.charactersIgnoringModifiers == "\\" else { return event }
+                if event.type == .keyUp && viewModel.isHoldingOriginal {
+                    viewModel.isHoldingOriginal = false
+                    return nil
+                }
+                guard event.type == .keyDown, event.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty,
+                      NSApp.keyWindow?.sheetParent == nil, !(NSApp.keyWindow?.firstResponder is NSTextView),
+                      viewModel.previewSourceImage != nil else { return event }
+                viewModel.isHoldingOriginal = true
+                return nil
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            viewModel.isHoldingOriginal = false
+        }
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+            viewModel.isHoldingOriginal = false
+        }
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             handleDrop(providers: providers)
         }
@@ -91,7 +116,7 @@ public struct ComparisonCanvasView: View {
                     .offset(viewModel.panOffset)
 
                 // Top clipped layer: Before (Original) on the left of the split curtain
-                if !viewModel.isHoldingOriginal {
+                if !viewModel.isHoldingOriginal && !viewModel.editingPatch {
                     Image(decorative: original, scale: 1.0)
                         .resizable()
                         .interpolation(viewModel.zoomScale >= 2.0 ? .none : .high)
@@ -104,7 +129,7 @@ public struct ComparisonCanvasView: View {
                 }
 
                 // Curtain divider line + draggable thumb
-                if !viewModel.isHoldingOriginal {
+                if !viewModel.isHoldingOriginal && !viewModel.editingPatch {
                     let dividerX = containerSize.width * viewModel.splitPosition
                     ZStack {
                         Rectangle()
@@ -147,9 +172,9 @@ public struct ComparisonCanvasView: View {
                 // Top Corner Badges
                 VStack {
                     HStack {
-                        pillBadge(viewModel.isHoldingOriginal ? "ORIGINAL (홀드 비교)" : "BEFORE · 원본", color: .orange)
+                        pillBadge(viewModel.isHoldingOriginal ? "ORIGINAL (홀드 비교)" : (viewModel.editingPatch ? "부분 수정" : "BEFORE · 원본"), color: .orange)
                         Spacer()
-                        if !viewModel.isHoldingOriginal {
+                        if !viewModel.isHoldingOriginal && !viewModel.editingPatch {
                             pillBadge(viewModel.bypassAll ? "BYPASS · 바이패스" : "AFTER · 아티팩트 제거", color: .cyan)
                         }
                     }
@@ -161,9 +186,46 @@ public struct ComparisonCanvasView: View {
             .frame(width: containerSize.width, height: containerSize.height)
             .clipped()
             .contentShape(Rectangle())
-            .gesture(panGesture)
+            .gesture(panGesture, including: viewModel.editingPatch ? .subviews : .all)
+            .overlay {
+                if viewModel.editingPatch && !viewModel.isHoldingOriginal {
+                    patchOverlay(containerSize, CGSize(width: renderW, height: renderH))
+                }
+            }
             .simultaneousGesture(magnificationGesture)
         }
+    }
+
+    private func patchOverlay(_ container: CGSize, _ rendered: CGSize) -> some View {
+        let origin = CGPoint(x: (container.width-rendered.width)/2 + viewModel.panOffset.width,
+                             y: (container.height-rendered.height)/2 + viewModel.panOffset.height)
+        let diameter = 2 * CGFloat(viewModel.patchRadius) * min(rendered.width,rendered.height)
+        func normalized(_ p: CGPoint) -> SIMD2<Float>? {
+            guard CGRect(origin: origin,size: rendered).contains(p) else { return nil }
+            return SIMD2(Float((p.x-origin.x)/rendered.width),Float((p.y-origin.y)/rendered.height))
+        }
+        return Color.clear.contentShape(Rectangle())
+            .overlay {
+                if let pointer {
+                    Ellipse().stroke(.white,lineWidth: 1.5).shadow(radius: 2)
+                        .frame(width: diameter,height: diameter * CGFloat(viewModel.patchAspect))
+                        .rotationEffect(.degrees(Double(viewModel.patchAngle))).position(pointer).allowsHitTesting(false)
+                }
+            }
+            .onContinuousHover { phase in
+                if case .active(let point) = phase { pointer = point } else { pointer = nil }
+            }
+            .gesture(DragGesture(minimumDistance: 0).onChanged { pointer = $0.location }.onEnded { v in
+                guard !viewModel.bypassAll, viewModel.patches.count < 120,
+                      let from = normalized(v.startLocation), let to = normalized(v.location) else { return }
+                var patch = LocalPatch(mode: viewModel.patchMode, from: from, to: to,
+                                       radius: viewModel.patchRadius, strength: viewModel.patchStrength)
+                patch.rotation = viewModel.patchAngle
+                patch.aspect = viewModel.patchAspect
+                patch.mirror = viewModel.mirrorPatch
+                patch.scale = viewModel.patchScale
+                viewModel.patches.append(patch)
+            })
     }
 
     // MARK: - Side-by-Side Synchronized View

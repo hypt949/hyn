@@ -29,6 +29,15 @@ public enum FFTSpectrumMode: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
+private actor PreviewWorker {
+    func render(_ coord: ProcessingCoordinator, _ image: CGImage, _ params: ArtifactParameters,
+                _ inspect: Bool, _ diff: Bool, _ gain: Float, _ edits: [LocalPatch]) throws -> ProcessingResult {
+        try Task.checkCancellation()
+        return try coord.process(sourceImage: image, parameters: params, patches: edits, generateFFTInspection: inspect,
+                                 generateDiffHeatmap: diff, diffAmplification: gain)
+    }
+}
+
 @MainActor
 public final class StudioViewModel: ObservableObject {
     // MARK: - Pipeline & Parameters
@@ -54,7 +63,32 @@ public final class StudioViewModel: ObservableObject {
     @Published public var selectedPresetID: UUID? = ArtifactPreset.builtInPresets.first?.id
 
     // MARK: - Loaded Asset & Preview State
-    @Published public var sourceAsset: LoadedImageAsset?
+    @Published var editingPatch = false {
+        didSet {
+            if editingPatch {
+                comparisonMode = .split
+                bypassAll = false
+            }
+        }
+    }
+    @Published var patches: [LocalPatch] = [] {
+        didSet { if patches != oldValue { scheduleLivePreview(immediate: true) } }
+    }
+    @Published var patchMode = LocalPatch.Mode.clone
+    @Published var patchRadius: Float = 0.035
+    @Published var mirrorPatch = false
+    @Published var patchAngle: Float = 0
+    @Published var patchAspect: Float = 1
+    @Published var patchScale: Float = 1
+    @Published var patchStrength: Float = 0.7
+    @Published public var sourceAsset: LoadedImageAsset? {
+        didSet {
+            editingPatch = false
+            patches = []
+            processedImage = nil
+            diffHeatmapImage = nil
+        }
+    }
     @Published public var previewSourceImage: CGImage?
     @Published public var processedImage: CGImage?
     @Published public var diffHeatmapImage: CGImage?
@@ -72,7 +106,8 @@ public final class StudioViewModel: ObservableObject {
     // MARK: - Viewer Controls
     @Published public var comparisonMode: ComparisonMode = .split {
         didSet {
-            if comparisonMode == .diffMap && diffHeatmapImage == nil {
+            if comparisonMode != .split { editingPatch = false }
+            if comparisonMode == .diffMap {
                 scheduleLivePreview(immediate: true)
             }
         }
@@ -90,7 +125,7 @@ public final class StudioViewModel: ObservableObject {
     }
 
     // MARK: - Inspector & Sheets
-    @Published public var showFFTInspector: Bool = true
+    @Published public var showFFTInspector: Bool = true { didSet { if showFFTInspector { scheduleLivePreview() } } }
     @Published public var fftSpectrumMode: FFTSpectrumMode = .split
     @Published public var showFFTPeakMarkers: Bool = true
     @Published public var showBatchSheet: Bool = false
@@ -112,6 +147,7 @@ public final class StudioViewModel: ObservableObject {
 
     private var coordinator: ProcessingCoordinator?
     private let presetStore = PresetStore()
+    private let worker = PreviewWorker()
     private var previewTask: Task<Void, Never>?
     private var batchTask: Task<Void, Never>?
 
@@ -206,7 +242,8 @@ public final class StudioViewModel: ObservableObject {
 
         let activeParams = bypassAll ? ArtifactParameters.bypass : parameters
         let needDiff = (comparisonMode == .diffMap)
-        let needFFT = showFFTInspector || activeParams.checkerboard.enabled
+        let needFFT = showFFTInspector
+        let edits = bypassAll ? [] : patches
         let diffGain = diffAmplification
 
         previewTask = Task {
@@ -217,20 +254,10 @@ public final class StudioViewModel: ObservableObject {
 
             await MainActor.run { self.isProcessing = true }
 
-            let result: Result<ProcessingResult, Error> = await Task.detached(priority: .userInitiated) {
-                do {
-                    let res = try coord.process(
-                        sourceImage: previewImg,
-                        parameters: activeParams,
-                        generateFFTInspection: needFFT,
-                        generateDiffHeatmap: needDiff,
-                        diffAmplification: diffGain
-                    )
-                    return .success(res)
-                } catch {
-                    return .failure(error)
-                }
-            }.value
+            let result: Result<ProcessingResult, Error>
+            do {
+                result = .success(try await worker.render(coord, previewImg, activeParams, needFFT, needDiff, diffGain, edits))
+            } catch { result = .failure(error) }
 
             guard !Task.isCancelled else { return }
 
@@ -265,6 +292,7 @@ public final class StudioViewModel: ObservableObject {
         guard panel.runModal() == .OK, let destURL = panel.url else { return }
 
         let activeParams = bypassAll ? ArtifactParameters.bypass : parameters
+        let edits = bypassAll ? [] : patches
         let settings = exportSettings
         isProcessing = true
         statusMessage = "원본 해상도(\(asset.image.width)×\(asset.image.height)) 렌더링 및 저장 중..."
@@ -274,6 +302,7 @@ public final class StudioViewModel: ObservableObject {
                 let res = try coord.process(
                     sourceImage: asset.image,
                     parameters: activeParams,
+                    patches: edits,
                     generateFFTInspection: false,
                     generateDiffHeatmap: false
                 )
@@ -333,6 +362,8 @@ public final class StudioViewModel: ObservableObject {
     }
 
     public func resetParameters() {
+        patches = []
+        editingPatch = false
         bypassAll = false
         selectedPresetID = ArtifactPreset.builtInPresets.first?.id
         parameters = .default

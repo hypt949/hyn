@@ -62,7 +62,7 @@ struct DeArtifactStudioApp: App {
                 Button("전체 바이패스 토글") {
                     viewModel.bypassAll.toggle()
                 }
-                .keyboardShortcut("\\", modifiers: [])
+                .keyboardShortcut("\\", modifiers: [.command])
 
                 Divider()
 

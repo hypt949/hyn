@@ -749,3 +749,200 @@ kernel void lensRender(texture2d<float,access::sample> src [[texture(0)]],
     c.rgb *= pow(1.f+u.y*r2*.85f,-2.f/2.2f);
     dst.write(float4(clamp(c.rgb,0.f,c.a),c.a),id);
 }
+
+constexpr sampler pixels(coord::pixel, filter::linear, address::clamp_to_edge);
+constexpr sampler unitUV(coord::normalized, filter::linear, address::clamp_to_edge);
+static float lumin(float3 c) { return dot(c,float3(.2126f,.7152f,.0722f)); }
+static float valueAt(texture2d<float,access::sample> src,float2 pos) {
+    return lumin(src.sample(pixels,pos).rgb);
+}
+
+// u[0]: repeated texture, secondary edges, short loose strands, matte halo
+// u[1]: iris, glint, eyelash, face count
+kernel void cleanDetails(texture2d<float,access::sample> src [[texture(0)]],
+                         texture2d<float,access::write> dst [[texture(1)]],
+                         texture2d<float,access::sample> matte [[texture(2)]],
+                         constant float4 *u [[buffer(0)]], constant float4 *eyes [[buffer(1)]],
+                         uint2 id [[thread_position_in_grid]]) {
+    float2 size = float2(dst.get_width(),dst.get_height()), p = float2(id)+.5f;
+    if (any(p>=size)) return;
+    float4 c = src.sample(pixels,p);
+    if (c.a<.999f) { dst.write(c,id); return; }
+    float y = lumin(c.rgb), change = 0;
+    float mask = matte.sample(unitUV,p/size).r;
+    float edge = 4*mask*(1-mask);
+    const float2 axes[] = {float2(1,0),float2(0,1),float2(.707f,.707f),float2(-.707f,.707f)};
+    float repeated = 0, echo = 0, loose = 0, rim = 0;
+    for (int k=0;k<4;k++) {
+        float2 n=axes[k], t=float2(-n.y,n.x);
+        float a=valueAt(src,p-n), b=valueAt(src,p+n);
+        float m=(a+b)*.5f;
+        float left=valueAt(src,p-n*3), right=valueAt(src,p+n*3);
+        // Weak replica beside a stronger transition; avoid high-contrast main edges.
+        float stepSize=abs(a-b);
+        float weak=(1-smoothstep(.04f,.13f,stepSize))*smoothstep(.10f,.24f,max(abs(left-a),abs(right-b)));
+        float delta=weak*clamp(m-y,-.035f,.035f);
+        if (abs(delta)>abs(echo)) echo=delta;
+        if (u[0].x>0 && k<2) {
+            for (int period=4;period<=16;period*=2) {
+                float2 d=n*float(period);
+                float va=valueAt(src,p+d), vb=valueAt(src,p-d);
+                float err=abs(va-y)+abs(vb-y)+abs(valueAt(src,p+d+n)-b)+abs(valueAt(src,p-d-n)-a);
+                float halfMean=.5f*(valueAt(src,p+d*.5f)+valueAt(src,p-d*.5f));
+                float amp=abs(y-halfMean);
+                float w=(1-smoothstep(.006f,.04f,err))*smoothstep(.008f,.025f,amp)*(1-smoothstep(.045f,.105f,amp));
+                float v=(halfMean-y)*w;
+                if(abs(v)>abs(repeated)) repeated=v;
+            }
+        }
+        if (edge>.015f) {
+            float sides=.5f*(left+right);
+            float peak=max(0.f,y-max(left,right));
+            rim=max(rim,min(peak,.09f)*smoothstep(.01f,.06f,peak));
+            // A detached fine line ends in similar background at BOTH ends.
+            float onLine=abs(valueAt(src,p+t*2)-y)+abs(valueAt(src,p-t*2)-y);
+            float ends=abs(valueAt(src,p+t*9)-sides)+abs(valueAt(src,p-t*9)-sides);
+            float confidence=(1-smoothstep(.03f,.12f,onLine+ends+abs(left-right)))*
+                          smoothstep(.028f,.105f,abs(sides-y));
+            float v=clamp(sides-y,-.19f,.19f)*confidence;
+            if (abs(v)>abs(loose)) loose=v;
+        }
+    }
+    change=.36f*u[0].x*repeated+u[0].y*echo+edge*(u[0].z*loose-u[0].w*rim);
+    for(int f=0;f<int(u[1].w);f++) {
+        float4 light=eyes[5*f+2], box=eyes[5*f+3], lips=eyes[5*f+4];
+        float2 loc=(p-box.xy)/max(box.zw,float2(1));
+        if (length(loc)<.5f && u[2].x>0) {
+            float cheek=1-smoothstep(.35f,.5f,length(loc));
+            float avoidEyes=smoothstep(.06f,.15f,abs(loc.y+.13f));
+            float shine=smoothstep(.67f,.95f,y)*(1-smoothstep(.12f,.25f,abs(c.r-c.b)));
+            change-=.085f*u[2].x*cheek*avoidEyes*shine*(1-smoothstep(.09f,.23f,loc.y));
+        }
+        if(lips.z>1 && u[2].y>0) {
+            float w=1-smoothstep(.70f,1.08f,length((p-lips.xy)/max(lips.zw,float2(1))));
+            if (w>0) {
+                float surround=.25f*(valueAt(src,p+float2(1,0))+valueAt(src,p-float2(1,0))
+                                  +valueAt(src,p+float2(0,1))+valueAt(src,p-float2(0,1)));
+                change+=w*u[2].y*clamp(y-surround,-.055f,.055f);
+            }
+        }
+        for(int side=0;side<2;side++) {
+            float4 eye=eyes[5*f+side];
+            float2 d=p-eye.xy-.5f;
+            float radius=eye.z;
+            if (length(d)>radius*3.1f) continue;
+            float2 axis=float2(cos(light.w),sin(light.w)), vert=float2(-axis.y,axis.x);
+            float2 local=float2(dot(d,axis),dot(d,vert));
+            float rho=length(d)/radius;
+            float aperture=1-smoothstep(.68f,1.04f,length(local/float2(radius*2.35f,eye.w)));
+            float iris=(1-smoothstep(.76f,1.f,rho))*aperture;
+            float2 tangent=float2(-d.y,d.x)/max(.5f,length(d));
+            float avg=.5f*(valueAt(src,p+tangent)+valueAt(src,p-tangent));
+            change+=iris*u[1].x*smoothstep(.22f,.44f,rho)*(1-smoothstep(.52f,.8f,y))*clamp(avg-y,-.08f,.08f);
+            if(light.z>.72f && iris>0) {
+                float spot=length(d-light.xy*radius)/max(.82f,.19f*radius);
+                float target=exp(-spot*spot*1.6f);
+                float wrong=smoothstep(.66f,.88f,y)*(1-target);
+                change+=u[1].y*iris*(target*max(0.f,light.z-y)-wrong*max(0.f,y-avg)*.8f);
+            }
+            float arc=-eye.w*(1-.18f*pow(abs(local.x)/radius,2.f));
+            float lid=(1-smoothstep(.2f,.85f,abs(local.y-arc)/max(1.f,eye.w)))*
+                      (1-smoothstep(1.7f,2.4f,abs(local.x)/radius));
+            float across=.5f*(valueAt(src,p-axis)+valueAt(src,p+axis));
+            float below=valueAt(src,p+vert*2), above=valueAt(src,p-vert*2);
+            float bridge=smoothstep(.04f,.18f,min(below,above)-y);
+            change+=u[1].z*lid*(clamp(y-across,-.06f,.06f)+bridge*.055f);
+        }
+    }
+    dst.write(float4(saturate(c.rgb+change),c.a),id);
+}
+
+// u[0]: local tone compression, shoulder, toe, defocus
+// u[1]: focus distance, focus band, specular gain, directional blur
+// u[2]: motion angle, vertical and horizontal keystone, use depth
+kernel void sceneOptics(texture2d<float,access::sample> src [[texture(0)]],
+                        texture2d<float,access::write> dst [[texture(1)]],
+                        texture2d<float,access::sample> depth [[texture(2)]],
+                        constant float4 *u [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    float2 size=float2(dst.get_width(),dst.get_height()), p=float2(id)+.5f;
+    if(any(p>=size)) return;
+    float2 v=2*p/size-1;
+    float2 k=u[2].zy*.24f;
+    float denom=1+dot(v,k);
+    p=.5f*size*(1+v*(1-abs(k.x)-abs(k.y))/denom);
+    float4 c=src.sample(pixels,p);
+    float z=depth.sample(unitUV,p/size).r;
+    float off=u[0].w>0 ? smoothstep(u[1].y,u[1].y+.45f,abs(z-u[1].x)) : 1.f;
+    float radius=min(size.x,size.y)*.019f*u[0].w*off;
+    float extent=min(size.x,size.y)*.016f*u[1].w*off;
+    if (radius+extent>.3f) {
+        float4 sum=c;
+        float total=1;
+        float2 dir=float2(cos(u[2].x),sin(u[2].x));
+        for(int i=0;i<32;i++) {
+            float a=float(i)*2.399963f;
+            float2 disk=float2(cos(a),sin(a))*sqrt((float(i)+.5f)/32.f);
+            float2 q=p+disk*radius+dir*extent*((float(i)+.5f)/16.f-1.f);
+            float4 tap=src.sample(pixels,q);
+            float dz=abs(depth.sample(unitUV,q/size).r-z);
+            float w=u[0].w>0 ? 1-smoothstep(.035f,.15f,dz) : 1;
+            w*=1+u[1].z*4*smoothstep(.7f,.99f,lumin(tap.rgb));
+            sum+=tap*w;
+            total+=w;
+        }
+        c=sum/total;
+    }
+    if (c.a>.999f) {
+        float y=lumin(c.rgb);
+        float mean=.25f*(valueAt(src,p+float2(6,0))+valueAt(src,p-float2(6,0))+
+                         valueAt(src,p+float2(0,6))+valueAt(src,p-float2(0,6)));
+        float corr=u[0].x*(1-off*u[0].w)*.38f*clamp(mean-y,-.1f,.1f);
+        corr+=u[0].z*.14f*(1-smoothstep(0.f,.44f,y));
+        corr-=u[0].y*.13f*smoothstep(.58f,1.f,y);
+        if (u[3].x>0) {
+            // Trace back towards the light. Shade only the farther side of a depth step.
+            float2 dir=float2(cos(u[3].y),sin(u[3].y));
+            float occlusion=0;
+            for(int j=1;j<=8;j++) {
+                float2 q=p-dir*min(size.x,size.y)*.0025f*float(j);
+                float rise=depth.sample(unitUV,q/size).r-z;
+                occlusion=max(occlusion,smoothstep(.04f,.20f,rise)*(1-float(j)/9.f));
+            }
+            corr-=y*u[3].x*occlusion*.36f;
+        }
+        c.rgb=saturate(c.rgb+corr);
+    }
+    dst.write(c,id);
+}
+
+kernel void localRetouch(texture2d<float,access::sample> src [[texture(0)]],
+                         texture2d<float,access::write> dst [[texture(1)]],
+                         constant float4 *edits [[buffer(0)]], constant uint &count [[buffer(1)]],
+                         uint2 id [[thread_position_in_grid]]) {
+    float2 size=float2(dst.get_width(),dst.get_height()), p=float2(id)+.5f;
+    if(any(p>=size)) return;
+    float4 c=src.sample(pixels,p);
+    for(uint i=0;i<count;i++) {
+        float4 points=edits[i*3], control=edits[i*3+1], shape=edits[i*3+2];
+        float radius=control.x*min(size.x,size.y);
+        float2 d=p-points.zw*size;
+        float2 axis=float2(cos(shape.x),sin(shape.x));
+        float2 local=float2(dot(d,axis),dot(d,float2(-axis.y,axis.x)));
+        float w=control.y*(1-smoothstep(.44f,1.f,length(local/float2(1,max(.05f,shape.y)))/max(1.f,radius)));
+        if(w<=0) continue;
+        float4 target=c;
+        switch(int(control.z)) {
+            case 0: target=src.sample(pixels,points.xy*size+local*float2(shape.w,1)/max(.1f,shape.z)); break;
+            case 1: target.rgb*=.42f; break;
+            case 2: target.rgb=mix(c.rgb,float3(c.a),.42f); break;
+            default:
+                target=0;
+                for(int j=0;j<16;j++) {
+                    float a=float(j)*2.399963f;
+                    target+=src.sample(pixels,p+float2(cos(a),sin(a))*sqrt(float(j))*.09f*radius)/16.f;
+                }
+        }
+        c=mix(c,target,w);
+    }
+    dst.write(c,id);
+}

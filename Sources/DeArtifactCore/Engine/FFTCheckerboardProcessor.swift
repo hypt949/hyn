@@ -444,8 +444,8 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
 
         let outerR = max(5, min(9, Int(round(minDim / 96.0))))
         let innerR = 2
-        let qW = max(1, width / 4)
-        let qH = max(1, height / 4)
+        let qW = max(1, width / (width >= 64 ? 8 : 4))
+        let qH = max(1, height / (height >= 64 ? 8 : 4))
 
         struct RawPeak {
             let x: Int
@@ -504,7 +504,7 @@ public final class FFTCheckerboardProcessor: @unchecked Sendable {
                 let z = (val - mean) / stdDev
                 let excess = val - mean
 
-                // Known 2x/4x upsampling harmonic loci get slightly higher detection priority
+                // Known 2x/4x/8x upsampling harmonic loci get slightly higher detection priority
                 let nearHarmonicX = (cx % qW <= 1) || (qW - (cx % qW) <= 1)
                 let nearHarmonicY = (cy % qH <= 1) || (qH - (cy % qH) <= 1)
                 let isHarmonic = nearHarmonicX && nearHarmonicY

@@ -43,6 +43,20 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
             parameters: .default
         ),
         ArtifactPreset(
+            id: UUID(uuidString: "7F6D4182-ACB6-49DB-82DC-F4F456AC6FE9")!,
+            name: "Scene Repair · 정밀 보정",
+            subtitle: "반복 무늬·눈·인물 경계·명암 보정",
+            category: .workflow, isBuiltIn: true,
+            parameters: {
+                var p = ArtifactParameters.default
+                p.scene = SceneSettings()
+                p.photo = PhotoSettings()
+                p.portrait = PortraitSettings()
+                p.aiGrain.textureRetention = 0.62
+                return p
+            }()
+        ),
+        ArtifactPreset(
             id: UUID(uuidString: "793582C1-931F-4F39-B90F-5BDDD71BD86E")!,
             name: "Portrait Lens · 인물 사진",
             subtitle: "얼굴 피부 결과 머리카락 복원 · 표준 렌즈",

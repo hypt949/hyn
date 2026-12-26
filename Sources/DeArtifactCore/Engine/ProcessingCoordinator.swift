@@ -8,6 +8,21 @@ public final class ProcessingCoordinator: @unchecked Sendable {
     private let metalPipeline: MetalArtifactPipeline
     private let coreMLRefiner: CoreMLRefiner
 
+    private let cacheLock = NSLock()
+    private var lastFFT: (CGImage, CheckerboardSettings, Bool, FFTCheckerboardProcessor.Output)?
+
+    private func cachedFFT(_ image: CGImage, _ settings: CheckerboardSettings, _ inspect: Bool) throws -> FFTCheckerboardProcessor.Output {
+        cacheLock.lock()
+        let cached = lastFFT
+        cacheLock.unlock()
+        if let c = cached, c.0 === image, c.1 == settings, c.2 || !inspect { return c.3 }
+        let output = try fftProcessor.process(image: image, settings: settings, generateInspection: inspect)
+        cacheLock.lock()
+        lastFFT = image.width * image.height <= 4_194_304 ? (image, settings, inspect, output) : nil
+        cacheLock.unlock()
+        return output
+    }
+
     public var gpuDeviceName: String { metalContext.deviceName }
 
     public init() throws {
@@ -28,6 +43,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
     public func process(
         sourceImage: CGImage,
         parameters: ArtifactParameters,
+        patches: [LocalPatch] = [],
         generateFFTInspection: Bool = true,
         generateDiffHeatmap: Bool = false,
         diffAmplification: Float = 8.0
@@ -41,13 +57,9 @@ public final class ProcessingCoordinator: @unchecked Sendable {
         let fftInspection: FFTInspectionData?
 
         if parameters.checkerboard.enabled || generateFFTInspection {
-            let fftOut = try fftProcessor.process(
-                image: sourceImage,
-                settings: parameters.checkerboard,
-                generateInspection: generateFFTInspection
-            )
+            let fftOut = try cachedFFT(sourceImage, parameters.checkerboard, generateFFTInspection)
             stage1Image = fftOut.image
-            fftInspection = fftOut.inspection
+            fftInspection = generateFFTInspection ? fftOut.inspection : nil
         } else {
             stage1Image = sourceImage
             fftInspection = nil
@@ -59,7 +71,8 @@ public final class ProcessingCoordinator: @unchecked Sendable {
             originalImage: sourceImage,
             stage1OutputImage: stage1Image,
             parameters: parameters,
-            generateDiffHeatmap: generateDiffHeatmap,
+            patches: patches,
+            generateDiffHeatmap: false,
             diffAmplification: diffAmplification
         )
         timings.vaeMs = gpuOut.vaeMs
@@ -75,11 +88,12 @@ public final class ProcessingCoordinator: @unchecked Sendable {
             timings.coreMLMs = (CFAbsoluteTimeGetCurrent() - mlStart) * 1000.0
         }
 
+        let diff = generateDiffHeatmap ? try metalPipeline.difference(sourceImage, finalImage, diffAmplification) : nil
         timings.totalMs = (CFAbsoluteTimeGetCurrent() - totalStart) * 1000.0
 
         return ProcessingResult(
             outputImage: finalImage,
-            diffHeatmapImage: gpuOut.diffHeatmap,
+            diffHeatmapImage: diff,
             fftInspection: fftInspection,
             timings: timings,
             processedWidth: finalImage.width,

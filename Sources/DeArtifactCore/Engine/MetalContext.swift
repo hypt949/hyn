@@ -49,6 +49,9 @@ public final class MetalContext: @unchecked Sendable {
     public let highFreqSuppress: MTLComputePipelineState
     let portraitDetail: MTLComputePipelineState
     let lensRender: MTLComputePipelineState
+    let cleanDetails: MTLComputePipelineState
+    let sceneOptics: MTLComputePipelineState
+    let localRetouch: MTLComputePipelineState
     let photoRepair: MTLComputePipelineState
     public let diffMap: MTLComputePipelineState
 
@@ -85,6 +88,9 @@ public final class MetalContext: @unchecked Sendable {
         self.highFreqSuppress = try makePipeline("highFreqSuppressAndDering")
         self.portraitDetail = try makePipeline("portraitDetail")
         self.lensRender = try makePipeline("lensRender")
+        self.cleanDetails = try makePipeline("cleanDetails")
+        self.sceneOptics = try makePipeline("sceneOptics")
+        self.localRetouch = try makePipeline("localRetouch")
         self.photoRepair = try makePipeline("photoRepair")
         self.diffMap = try makePipeline("computeDiffMap")
     }
