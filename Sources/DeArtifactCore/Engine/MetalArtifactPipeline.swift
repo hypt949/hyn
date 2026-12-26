@@ -83,8 +83,14 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
         let width = stage1OutputImage.width
         let height = stage1OutputImage.height
 
-        let inRGBA = try context.makeTexture(from: stage1OutputImage)
-        let outRGBA = try context.makeTexture(width: width, height: height, pixelFormat: .rgba8Unorm)
+        let vae = parameters.vae
+        var px = vae.gridPhaseX, py = vae.gridPhaseY
+        let inRGBA = try context.makeTexture(from: stage1OutputImage) { bytes in
+            guard vae.automaticGrid == true, vae.enabled, vae.strength * vae.deblock8x8 > 0 else { return }
+            px = GridPhase.detect(bytes, length: width, lines: height, step: 4, row: width * 4) ?? px
+            py = GridPhase.detect(bytes, length: height, lines: width, step: width * 4, row: 4) ?? py
+        }
+        var outRGBA = try context.makeTexture(width: width, height: height, pixelFormat: .rgba8Unorm)
 
         // High-precision float16 ping-pong textures in BT.709 YCbCr space
         var srcYCC = try context.makeTexture(width: width, height: height, pixelFormat: .rgba16Float)
@@ -109,8 +115,8 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
                 var u = VAEDeblockUniforms(
                     strength: deblockStr,
                     threshold: 0.08 + 0.10 * deblockStr,
-                    phaseX: Int32(((parameters.vae.gridPhaseX % 8) + 8) % 8),
-                    phaseY: Int32(((parameters.vae.gridPhaseY % 8) + 8) % 8)
+                    phaseX: Int32(((px % 8) + 8) % 8),
+                    phaseY: Int32(((py % 8) + 8) % 8)
                 )
                 try runPass { encoder in
                     encoder.setTexture(srcYCC, index: 0)
@@ -245,11 +251,63 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
             highFreqMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
         }
 
+        if let photo = parameters.photo, photo.enabled {
+            let start = CFAbsoluteTimeGetCurrent()
+            var amount = SIMD4<Float>(photo.spots, photo.bands, photo.blotches, photo.grain)
+            try runPass { encoder in
+                encoder.setTexture(srcYCC, index: 0)
+                encoder.setTexture(dstYCC, index: 1)
+                encoder.setBytes(&amount, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                context.dispatch2D(encoder: encoder, pipeline: context.photoRepair, width: width, height: height)
+            }
+            swap(&srcYCC, &dstYCC)
+            highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
+        if let portrait = parameters.portrait, portrait.enabled,
+           portrait.pores > 0 || portrait.hair > 0 {
+            let start = CFAbsoluteTimeGetCurrent()
+            var faces = portrait.faceOnly ? try PortraitSettings.regions(originalImage) : []
+            if !portrait.faceOnly || !faces.isEmpty {
+                var u = SIMD4<Float>(portrait.pores, portrait.scale, portrait.hair,
+                                     portrait.faceOnly ? Float(faces.count) : -1)
+                if faces.isEmpty { faces.append(.zero) }
+                let original = try context.makeTexture(from: originalImage)
+                let mask = portrait.faceOnly ? try PortraitSettings.personMask(originalImage, context: context) : original
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setTexture(original, index: 2)
+                    encoder.setTexture(mask, index: 3)
+                    encoder.setBytes(&u, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                    faces.withUnsafeBytes { bytes in
+                        encoder.setBytes(bytes.baseAddress!, length: bytes.count, index: 1)
+                    }
+                    context.dispatch2D(encoder: encoder, pipeline: context.portraitDetail, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+            highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
         // Convert YCbCr -> RGBA8
         try runPass { encoder in
             encoder.setTexture(srcYCC, index: 0)
             encoder.setTexture(outRGBA, index: 1)
             context.dispatch2D(encoder: encoder, pipeline: context.yCbCrToRGBA, width: width, height: height)
+        }
+
+        if let lens = parameters.lens, lens.enabled {
+            let start = CFAbsoluteTimeGetCurrent()
+            var u = SIMD4<Float>(lens.distortion, lens.falloff, lens.aberration, lens.softness)
+            try runPass { encoder in
+                encoder.setTexture(outRGBA, index: 0)
+                encoder.setTexture(inRGBA, index: 1)
+                encoder.setBytes(&u, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+                context.dispatch2D(encoder: encoder, pipeline: context.lensRender, width: width, height: height)
+            }
+            outRGBA = inRGBA
+            highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
         }
 
         let finalImage = try context.makeCGImage(from: outRGBA)
@@ -288,5 +346,6 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
         encoder.endEncoding()
         cmd.commit()
         cmd.waitUntilCompleted()
+        if let error = cmd.error { throw error }
     }
 }

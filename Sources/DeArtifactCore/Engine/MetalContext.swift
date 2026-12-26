@@ -47,6 +47,9 @@ public final class MetalContext: @unchecked Sendable {
     public let aiGrainLumaNLM: MTLComputePipelineState
     public let structureTensor: MTLComputePipelineState
     public let highFreqSuppress: MTLComputePipelineState
+    let portraitDetail: MTLComputePipelineState
+    let lensRender: MTLComputePipelineState
+    let photoRepair: MTLComputePipelineState
     public let diffMap: MTLComputePipelineState
 
     public var deviceName: String { device.name }
@@ -60,7 +63,8 @@ public final class MetalContext: @unchecked Sendable {
         }
         self.device = device
         self.commandQueue = queue
-        self.library = try Self.loadLibrary(device: device)
+        let library = try Self.loadLibrary(device: device)
+        self.library = library
 
         func makePipeline(_ name: String) throws -> MTLComputePipelineState {
             guard let fn = library.makeFunction(name: name) else {
@@ -79,6 +83,9 @@ public final class MetalContext: @unchecked Sendable {
         self.aiGrainLumaNLM = try makePipeline("aiGrainLumaNLM")
         self.structureTensor = try makePipeline("structureTensorCompute")
         self.highFreqSuppress = try makePipeline("highFreqSuppressAndDering")
+        self.portraitDetail = try makePipeline("portraitDetail")
+        self.lensRender = try makePipeline("lensRender")
+        self.photoRepair = try makePipeline("photoRepair")
         self.diffMap = try makePipeline("computeDiffMap")
     }
 
@@ -138,7 +145,7 @@ public final class MetalContext: @unchecked Sendable {
     }
 
     /// Uploads a CGImage to a linear-storage RGBA8Unorm Metal texture in sRGB numeric values [0, 1].
-    public func makeTexture(from cgImage: CGImage) throws -> MTLTexture {
+    public func makeTexture(from cgImage: CGImage, inspect: (([UInt8]) -> Void)? = nil) throws -> MTLTexture {
         let width = cgImage.width
         let height = cgImage.height
         let bytesPerRow = width * 4
@@ -168,6 +175,7 @@ public final class MetalContext: @unchecked Sendable {
             usage: [.shaderRead, .shaderWrite]
         )
         let region = MTLRegionMake2D(0, 0, width, height)
+        inspect?(rawData)
         rawData.withUnsafeBytes { ptr in
             if let base = ptr.baseAddress {
                 texture.replace(region: region, mipmapLevel: 0, withBytes: base, bytesPerRow: bytesPerRow)

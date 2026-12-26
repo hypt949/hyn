@@ -43,6 +43,34 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
             parameters: .default
         ),
         ArtifactPreset(
+            id: UUID(uuidString: "793582C1-931F-4F39-B90F-5BDDD71BD86E")!,
+            name: "Portrait Lens · 인물 사진",
+            subtitle: "얼굴 피부 결과 머리카락 복원 · 표준 렌즈",
+            category: .workflow, isBuiltIn: true,
+            parameters: {
+                var p = ArtifactParameters.default
+                p.photo = PhotoSettings()
+                p.portrait = PortraitSettings()
+                p.lens = LensSettings()
+                p.aiGrain.textureRetention = 0.6
+                p.highFrequency.detailRestore = 0.1
+                return p
+            }()
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "AE521F1C-348D-439D-874B-656C3A06B498")!,
+            name: "Natural Photo · 자연스러운 사진",
+            subtitle: "작은 네모·색 얼룩·그라데이션 띠 완화",
+            category: .workflow, isBuiltIn: true,
+            parameters: {
+                var p = ArtifactParameters.default
+                p.photo = PhotoSettings()
+                p.aiGrain.textureRetention = 0.48
+                p.highFrequency.detailRestore = 0.12
+                return p
+            }()
+        ),
+        ArtifactPreset(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
             name: "Flux.1 (Dev / Schnell)",
             subtitle: "Flux 특유의 미세 모래 질감(AI Grain)·고주파 샤프닝·약한 VAE 패턴 제거",

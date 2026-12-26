@@ -15,6 +15,77 @@ public struct ControlSidebarView: View {
         self.viewModel = viewModel
     }
 
+    private var portraitCard: some View {
+        let p = Binding<PortraitSettings>(
+            get: { viewModel.parameters.portrait ?? PortraitSettings() },
+            set: { viewModel.parameters.portrait = $0 }
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { viewModel.parameters.portrait?.enabled == true },
+                                 set: { p.wrappedValue.enabled = $0 })) {
+                Label("피부와 머리카락", systemImage: "person.crop.square").font(.headline)
+            }.toggleStyle(.switch)
+            if p.wrappedValue.enabled && viewModel.parameters.portrait != nil {
+                Toggle("감지된 얼굴과 주변만", isOn: p.faceOnly)
+                Text(p.wrappedValue.faceOnly ? "얼굴을 찾지 못하면 이 단계는 건너뜁니다." : "화면 전체에 적용해 배경 무늬도 바뀔 수 있습니다.")
+                    .font(.caption).foregroundStyle(.secondary)
+                SliderRow("피부 결 복원 · 모공 합성", value: p.pores, defaultValue: 0.46)
+                SliderRow("모공 크기", value: p.scale, defaultValue: 0.4)
+                SliderRow("머리카락 연결 · 가닥 강조", value: p.hair, defaultValue: 0.55)
+            }
+        }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var lensCard: some View {
+        let l = Binding<LensSettings>(
+            get: { viewModel.parameters.lens ?? LensSettings() },
+            set: { viewModel.parameters.lens = $0 }
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { viewModel.parameters.lens?.enabled == true },
+                                 set: { l.wrappedValue.enabled = $0 })) {
+                Label("렌즈 시뮬레이션", systemImage: "camera.aperture").font(.headline)
+            }.toggleStyle(.switch)
+            if viewModel.parameters.lens?.enabled == true {
+                HStack {
+                    Button("광각") { l.wrappedValue = .wide }
+                    Button("표준") { l.wrappedValue = LensSettings() }
+                    Button("망원") { l.wrappedValue = .tele }
+                }.controlSize(.small)
+                SliderRow("왜곡  − 핀쿠션 / + 배럴", value: l.distortion, in: -1...1, defaultValue: 0.08)
+                SliderRow("주변부 광량 저하", value: l.falloff, defaultValue: 0.23)
+                SliderRow("색수차", value: l.aberration, defaultValue: 0.12)
+                SliderRow("주변부 흐림", value: l.softness, defaultValue: 0.22)
+            }
+        }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var photoCard: some View {
+        let photo = Binding<PhotoSettings>(
+            get: { viewModel.parameters.photo ?? PhotoSettings() },
+            set: { viewModel.parameters.photo = $0 }
+        )
+        let enabled = Binding<Bool>(
+            get: { viewModel.parameters.photo?.enabled == true },
+            set: { photo.wrappedValue.enabled = $0 }
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: enabled) {
+                Label("자연스러운 사진", systemImage: "camera.filters").font(.headline)
+            }.toggleStyle(.switch)
+            if enabled.wrappedValue {
+                SliderRow("작은 네모·점 제거", value: photo.spots, defaultValue: 0.65)
+                SliderRow("그라데이션 띠 완화", value: photo.bands, defaultValue: 0.45)
+                SliderRow("색 얼룩 완화", value: photo.blotches, defaultValue: 0.55)
+                SliderRow("미세 입자 추가", value: photo.grain, defaultValue: 0)
+                Text("피부나 하늘이 너무 매끈할 때만 입자를 조금 추가하세요.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             // Sticky Header: Presets + Global Bypass
@@ -27,6 +98,10 @@ public struct ControlSidebarView: View {
 
             ScrollView {
                 VStack(spacing: 12) {
+                    portraitCard
+                    lensCard
+                    photoCard
+
                     // Stage 1: Checkerboard Artifacts
                     checkerboardCard
 
@@ -280,6 +355,11 @@ public struct ControlSidebarView: View {
                         defaultValue: 0.45,
                         accentColor: .cyan
                     )
+                    Toggle("8×8 격자 위치 자동 감지", isOn: Binding(
+                        get: { viewModel.parameters.vae.automaticGrid ?? false },
+                        set: { viewModel.parameters.vae.automaticGrid = $0 }
+                    ))
+                    .help("감지가 불확실한 축은 아래 수동 값을 사용합니다.")
                     HStack(spacing: 12) {
                         Stepper(
                             "격자 위상 X: \(viewModel.parameters.vae.gridPhaseX)",

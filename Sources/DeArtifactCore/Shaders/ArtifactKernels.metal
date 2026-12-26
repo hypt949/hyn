@@ -583,3 +583,169 @@ kernel void computeDiffMap(
 
     outTex.write(float4(col, 1.0f), gid);
 }
+
+// Opposite samples must agree across the candidate defect. A continuous
+// line through the centre vetoes repair along its matching direction.
+kernel void photoRepair(texture2d<float, access::read> src [[texture(0)]],
+                        texture2d<float, access::write> dst [[texture(1)]],
+                        constant float4 &amount [[buffer(0)]],
+                        uint2 id [[thread_position_in_grid]]) {
+    int2 size = int2(src.get_width(), src.get_height());
+    int2 p = int2(id);
+    if (any(p >= size)) return;
+    float4 c = src.read(id);
+    if (c.w < 0.999f) { dst.write(c,id); return; }
+    const int2 dirs[] = {int2(1,0),int2(0,1),int2(1,1),int2(1,-1)};
+    float3 result = c.xyz;
+    float best = 0;
+    float3 correction = 0;
+    float3 sum = 0;
+    float weight = 0;
+    for (int r = 2; r <= 8; r *= 2) {
+        float3 ring = 0;
+        float scatter = 0, nearest = 1;
+        for (int k = 0; k < 4; ++k) {
+            int2 d = dirs[k]*r;
+            float4 a = src.read(uint2(clamp(p+d, int2(0), size-1)));
+            float4 b = src.read(uint2(clamp(p-d, int2(0), size-1)));
+            if (min(a.w,b.w) < 0.999f) { scatter = 1; continue; }
+            float3 mid = (a.xyz+b.xyz)*0.5f;
+            float gap = distance(a.xyz,b.xyz);
+            scatter = max(scatter, gap);
+            nearest = min(nearest,distance(mid,c.xyz));
+            ring += mid*0.25f;
+            float w = (1-smoothstep(0.012f,0.055f,gap)) *
+                      (1-smoothstep(0.012f,0.05f,distance(mid,c.xyz)));
+            sum += mid*w;
+            weight += w;
+        }
+        float diff = distance(ring,c.xyz);
+        float confidence = smoothstep(0.009f,0.028f,nearest) *
+            (1-smoothstep(0.012f,0.048f,scatter)) *
+            (1-smoothstep(0.075f,0.15f,diff));
+        if (confidence > best) { best = confidence; correction = ring-c.xyz; }
+    }
+    result += correction*best*amount.x;
+    if (weight > 0) {
+        float3 avg = sum/weight;
+        float flat = smoothstep(2.f,9.f,weight);
+        result.x = mix(result.x,avg.x,amount.y*flat*(1-smoothstep(0.006f,0.024f,abs(avg.x-c.x))));
+        result.yz = mix(result.yz,avg.yz,amount.z*flat);
+    }
+    // Stable monochrome dither, tapered near black and white.
+    uint n = id.x*1597334677u + id.y*3812015801u;
+    n ^= n >> 16; n *= 2246822519u; n ^= n >> 13;
+    float noise = (float(n & 255u)+float((n>>8)&255u)-255.f)/255.f;
+    result.x += noise * amount.w * 0.022f * saturate(4.f*c.x*(1.f-c.x));
+    dst.write(float4(result,c.w),id);
+}
+
+// Jittered pore centres with a dark depression and a shallow raised rim.
+static float poreField(float2 uv) {
+    float z = 0;
+    for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+        float2 cell = floor(uv)+float2(i,j);
+        uint h = uint2(int2(cell)).x*1597334677u ^ uint2(int2(cell)).y*3812015801u;
+        h ^= h>>16; h *= 2246822519u; h ^= h>>13;
+        float2 centre = cell + .18f + .64f*float2(h&255u,(h>>8)&255u)/255.f;
+        float2 d = (uv-centre)*float2(1.13f,.91f);
+        float q = dot(d,d);
+        z += (.25f*exp(-q*13.f)-exp(-q*52.f))*(.4f+.6f*float(h>>16)/65535.f);
+    }
+    return z;
+}
+
+kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
+                           texture2d<float,access::write> dst [[texture(1)]],
+                           texture2d<float,access::read> original [[texture(2)]],
+                           constant float4 &u [[buffer(0)]],
+                           texture2d<float,access::sample> subject [[texture(3)]],
+                           constant float4 *faces [[buffer(1)]],
+                           uint2 id [[thread_position_in_grid]]) {
+    int2 size = int2(src.get_width(),src.get_height()), p = int2(id);
+    if (any(p>=size)) return;
+    float4 c = src.read(id);
+    if (c.w<.999f || any(p<5) || any(p>=size-5)) { dst.write(c,id); return; }
+    float2 uv = (float2(p)+.5f)/float2(size);
+    float skin = u.w<0 ? 1.f : 0.f, hair = skin;
+    for (int i=0;i<int(u.w);i++) {
+        float2 f = (uv-faces[i].xy)/faces[i].zw;
+        float face = 1-smoothstep(.39f,.53f,length(f*float2(1.04f,.93f)));
+        float eyes = smoothstep(.075f,.16f,length(float2(abs(f.x)-.2f,f.y+.13f)));
+        float lips = smoothstep(.12f,.23f,length(float2(f.x,(f.y-.25f)*2)));
+        skin = max(skin,face*eyes*lips);
+        float halo = 1-smoothstep(.68f,1.05f,length((f+float2(0,.12f))*float2(1,.68f)));
+        hair = max(hair,halo*(1-face));
+    }
+    if (u.w>0) {
+        constexpr sampler maskSampler(coord::normalized, address::clamp_to_edge, filter::linear);
+        float person = smoothstep(.16f,.8f,subject.sample(maskSampler,uv).r);
+        skin *= person;
+        hair *= person;
+    }
+    float y = c.x;
+    if (skin*u.x>0) {
+        float warm = smoothstep(.001f,.035f,c.z)*(1-smoothstep(.12f,.21f,c.z))
+                   * (1-smoothstep(.01f,.06f,c.y))*smoothstep(.06f,.19f,y)*(1-smoothstep(.83f,.98f,y));
+        float avg = 0, contrast = 0;
+        const float3 rgbY = float3(.2126f,.7152f,.0722f);
+        for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
+            uint2 q = uint2(p+int2(i,j));
+            avg += dot(original.read(q).rgb,rgbY)/9.f;
+            contrast = max(contrast,abs(src.read(q).x-c.x));
+        }
+        float detail = dot(original.read(id).rgb,rgbY)-avg;
+        float relief = poreField(float2(p)/(2.3f+4.7f*u.y));
+        float gate = skin*warm*(1-smoothstep(.025f,.09f,contrast));
+        y += gate*u.x*(.65f*clamp(detail,-.025f,.025f)+.067f*relief);
+    }
+    if (hair*u.z>0) {
+        // Match a ridge on both sides of a gap, including diagonal strands.
+        const int2 axes[] = {int2(3,0),int2(3,1),int2(2,2),int2(1,3),
+                             int2(0,3),int2(-1,3),int2(-2,2),int2(-3,1)};
+        float strongest = 0, delta = 0;
+        for (int k=0;k<8;k++) {
+            int2 t = axes[k], n = int2(round(float2(-t.y,t.x)*.58f));
+            int2 a = p-t, b = p+t;
+            float l = src.read(uint2(a)).x, r = src.read(uint2(b)).x;
+            float dl = l-.5f*(src.read(uint2(a+n)).x+src.read(uint2(a-n)).x);
+            float dr = r-.5f*(src.read(uint2(b+n)).x+src.read(uint2(b-n)).x);
+            if (dl*dr<=0) continue;
+            float ridge = min(abs(dl),abs(dr))*(1-smoothstep(.02f,.11f,abs(l-r)));
+            if (ridge>strongest) {
+                strongest = ridge;
+                float crossY = .5f*(src.read(uint2(p+n)).x+src.read(uint2(p-n)).x);
+                float target = .5f*(l+r);
+                float agreement = 1-smoothstep(.035f,.14f,abs(crossY-(target-.5f*(dl+dr))));
+                delta = agreement*(target-c.x+.16f*(dl+dr)*.5f);
+            }
+        }
+        y += hair*u.z*smoothstep(.012f,.065f,strongest)*clamp(delta,-.14f,.14f);
+    }
+    dst.write(float4(y,c.yzw),id);
+}
+
+kernel void lensRender(texture2d<float,access::sample> src [[texture(0)]],
+                       texture2d<float,access::write> dst [[texture(1)]],
+                       constant float4 &u [[buffer(0)]],
+                       uint2 id [[thread_position_in_grid]]) {
+    float2 size = float2(dst.get_width(),dst.get_height());
+    if (any(float2(id)>=size)) return;
+    constexpr sampler s(coord::pixel, address::clamp_to_edge, filter::linear);
+    float2 v = float2(id)+.5f-size*.5f;
+    float r2 = 4.f*dot(v,v)/dot(size,size);
+    float k = -.09f*u.x;
+    float2 pos = size*.5f + v*(1-k*r2)/(1-min(k,0.f));
+    float2 shift = v*r2*u.z*.003f;
+    float4 c = src.sample(s,pos);
+    float4 red = src.sample(s,pos+shift), blue = src.sample(s,pos-shift);
+    c.r = red.r; c.b = blue.b;
+    float blur = u.w*r2;
+    float2 dx = float2(1.6f*blur,0), dy = dx.yx;
+    float4 around = .25f*(src.sample(s,pos+dx)+src.sample(s,pos-dx)
+                        +src.sample(s,pos+dy)+src.sample(s,pos-dy));
+    c = mix(c,around,.7f*blur);
+    // Approximate cos^4 light loss, encoded for a display gamma near 2.2.
+    c.rgb *= pow(1.f+u.y*r2*.85f,-2.f/2.2f);
+    dst.write(float4(clamp(c.rgb,0.f,c.a),c.a),id);
+}

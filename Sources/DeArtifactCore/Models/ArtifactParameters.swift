@@ -1,11 +1,23 @@
 import Foundation
 
+public struct PhotoSettings: Codable, Equatable, Sendable {
+    public var enabled = true
+    public var spots: Float = 0.65
+    public var bands: Float = 0.45
+    public var blotches: Float = 0.55
+    public var grain: Float = 0
+    public init() {}
+}
+
 /// Complete configuration for the 4-stage AI artifact removal pipeline plus optional CoreML pass.
 public struct ArtifactParameters: Codable, Equatable, Sendable {
     public var checkerboard: CheckerboardSettings
     public var vae: VAESettings
     public var aiGrain: AIGrainSettings
     public var highFrequency: HighFrequencySettings
+    public var portrait: PortraitSettings?
+    public var lens: LensSettings?
+    public var photo: PhotoSettings?
     public var coreML: CoreMLSettings
 
     public init(
@@ -78,6 +90,7 @@ public struct VAESettings: Codable, Equatable, Sendable {
     /// Guided filter micro-squiggle / VAE "worm" smoothing (0.0 ... 1.0)
     public var microSquiggle: Float
     /// Optional 8x8 grid phase offset X/Y (0...7) for cropped AI outputs
+    public var automaticGrid: Bool? = true
     public var gridPhaseX: Int
     public var gridPhaseY: Int
 
