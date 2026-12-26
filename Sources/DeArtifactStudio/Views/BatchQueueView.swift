@@ -91,93 +91,93 @@ public struct BatchQueueView: View {
                 Divider()
 
                 // Right: Output Settings
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("출력 설정")
-                        .font(.system(size: 13, weight: .bold))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("출력 설정")
+                            .font(.system(size: 13, weight: .bold))
 
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("출력 폴더")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        HStack {
-                            Text(viewModel.batchOutputDirectory?.path ?? "선택되지 않음")
-                                .font(.system(size: 11, design: .monospaced))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(6)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("출력 폴더")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            HStack {
+                                Text(viewModel.batchOutputDirectory?.path ?? "선택되지 않음")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(6)
+                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
 
-                            Button("변경") {
-                                viewModel.chooseBatchOutputFolder()
+                                Button("변경") {
+                                    viewModel.chooseBatchOutputFolder()
+                                }
+                                .controlSize(.small)
+                                .disabled(viewModel.isBatchRunning)
                             }
-                            .controlSize(.small)
+                        }
+
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("파일 포맷")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            Picker("", selection: $viewModel.exportSettings.format) {
+                                ForEach(ExportFormat.allCases) { fmt in
+                                    Text(fmt.rawValue).tag(fmt)
+                                }
+                            }
+                            .pickerStyle(.segmented)
                             .disabled(viewModel.isBatchRunning)
                         }
-                    }
 
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("파일 포맷")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Picker("", selection: $viewModel.exportSettings.format) {
-                            ForEach(ExportFormat.allCases) { fmt in
-                                Text(fmt.rawValue).tag(fmt)
+                        if viewModel.exportSettings.format.supportsQuality {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("압축 품질")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                    Text("\(Int(viewModel.exportSettings.quality * 100))%")
+                                        .font(.system(size: 11, design: .monospaced))
+                                }
+                                Slider(value: $viewModel.exportSettings.quality, in: 0.5...1.0)
+                                    .controlSize(.small)
+                                    .disabled(viewModel.isBatchRunning)
                             }
                         }
-                        .pickerStyle(.segmented)
-                        .disabled(viewModel.isBatchRunning)
-                    }
 
-                    if viewModel.exportSettings.format.supportsQuality {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text("압축 품질")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(Int(viewModel.exportSettings.quality * 100))%")
-                                    .font(.system(size: 11, design: .monospaced))
-                            }
-                            Slider(value: $viewModel.exportSettings.quality, in: 0.5...1.0)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("파일명 접미사")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                            TextField("_clean", text: $viewModel.exportSettings.filenameSuffix)
+                                .textFieldStyle(.roundedBorder)
                                 .controlSize(.small)
                                 .disabled(viewModel.isBatchRunning)
                         }
-                    }
 
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("파일명 접미사")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        TextField("_clean", text: $viewModel.exportSettings.filenameSuffix)
-                            .textFieldStyle(.roundedBorder)
-                            .controlSize(.small)
+                        MetadataPicker(settings: $viewModel.exportSettings)
                             .disabled(viewModel.isBatchRunning)
-                    }
 
-                    Toggle("EXIF 및 ComfyUI / A1111 PNG 프롬프트 유지", isOn: $viewModel.exportSettings.preserveMetadata)
-                        .font(.system(size: 11.5))
-                        .toggleStyle(.checkbox)
-                        .disabled(viewModel.isBatchRunning)
+                        Toggle("동일 파일명 덮어쓰기", isOn: $viewModel.exportSettings.overwriteExisting)
+                            .font(.system(size: 11.5))
+                            .toggleStyle(.checkbox)
+                            .disabled(viewModel.isBatchRunning)
 
-                    Toggle("동일 파일명 덮어쓰기", isOn: $viewModel.exportSettings.overwriteExisting)
-                        .font(.system(size: 11.5))
-                        .toggleStyle(.checkbox)
-                        .disabled(viewModel.isBatchRunning)
+                        Spacer()
 
-                    Spacer()
-
-                    if viewModel.batchOutputDirectory != nil {
-                        Button {
-                            viewModel.revealBatchOutputInFinder()
-                        } label: {
-                            Label("Finder에서 출력 폴더 열기", systemImage: "folder")
-                                .frame(maxWidth: .infinity)
+                        if viewModel.batchOutputDirectory != nil {
+                            Button {
+                                viewModel.revealBatchOutputInFinder()
+                            } label: {
+                                Label("Finder에서 출력 폴더 열기", systemImage: "folder")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.regular)
                         }
-                        .controlSize(.regular)
                     }
+                    .padding(16)
                 }
-                .padding(16)
                 .frame(width: 280)
                 .background(Color(red: 0.11, green: 0.115, blue: 0.135))
             }

@@ -103,11 +103,17 @@ public enum ImageIOHelper {
         }
 
         var props: [CFString: Any] = [:]
-        if settings.preserveMetadata, let srcProps = sourceAsset?.properties {
+        if settings.metadataMode == .synthetic, let camera = settings.virtualCamera {
+            props = camera.properties(for: settings.format, lens: settings.selectedLens, stop: settings.selectedStop)
+        } else if settings.preserveMetadata, let srcProps = sourceAsset?.properties {
             for (k, v) in srcProps {
                 // Reset orientation to 1 (Up) since pixel data is already baked upright
                 if k == kCGImagePropertyOrientation { continue }
                 props[k] = v
+            }
+            if var tiff = props[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+                tiff.removeValue(forKey: kCGImagePropertyTIFFOrientation)
+                props[kCGImagePropertyTIFFDictionary] = tiff
             }
         }
         if settings.format.supportsQuality {

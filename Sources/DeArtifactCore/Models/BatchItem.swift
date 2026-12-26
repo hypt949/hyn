@@ -37,6 +37,9 @@ public struct ExportSettings: Codable, Equatable, Sendable {
     public var format: ExportFormat
     public var quality: Double
     public var preserveMetadata: Bool
+    public var phoneLens: PhoneLens?
+    public var phoneStop: Double?
+    public var virtualCamera: VirtualCamera?
     public var filenameSuffix: String
     public var overwriteExisting: Bool
 
