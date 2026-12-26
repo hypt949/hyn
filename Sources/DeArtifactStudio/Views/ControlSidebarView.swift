@@ -175,6 +175,20 @@ public struct ControlSidebarView: View {
                         }.pickerStyle(.segmented)
                         MetadataPicker(settings: $viewModel.exportSettings)
                     }.padding(10)
+                    if NativeRestore.installed {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Real-ESRGAN · 원본 크기 복원", isOn: Binding(
+                                get: { viewModel.parameters.restoration != nil },
+                                set: { viewModel.parameters.restoration = $0 ? 0.60 : nil }
+                            )).toggleStyle(.switch).controlSize(.small)
+                            if viewModel.parameters.restoration != nil {
+                                SliderRow("복원 강도", value: Binding(
+                                    get: { viewModel.parameters.restoration ?? 0 },
+                                    set: { viewModel.parameters.restoration = $0 }
+                                ), defaultValue: 0.60)
+                            }
+                        }.padding(10)
+                    }
                     ScenePanel(vm: viewModel)
                     portraitCard
                     lensCard

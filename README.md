@@ -4,6 +4,18 @@
 
 ---
 
+## True Detail · 원본 결 유지
+
+[Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)의 경량 realesr-general-x4v3 가중치를 사용합니다. 저장소 루트에서 [uv](https://docs.astral.sh/uv/)로 아래 명령을 실행한 뒤 앱을 다시 열면 이 프리셋이 기본으로 선택됩니다. 모델이 없을 때는 기존 Balanced Clean으로 시작합니다.
+
+```bash
+uv run scripts/install_restore.py
+```
+
+설치기는 공식 가중치의 SHA-256을 확인하고 4배 확대 출력의 채널별 4×4 평균을 마지막 합성곱에 통합해 원본 크기용 CoreML 모델을 만듭니다. 모델은 약 2.3 MiB이며 `~/Library/Application Support/DeArtifactStudio/RestoreV1.mlpackage`에 저장됩니다. 변환용 PyTorch 등은 추가 공간이 필요합니다. 저장소에는 변환 스크립트만 포함합니다.
+
+FFT 다음, Metal 필터 전에 256픽셀 타일의 가장자리 34픽셀을 제외한 중앙부만 합칩니다. 복원 강도 기본값은 60%입니다. 색 노이즈를 줄이면서 모공 합성, 반사광 추가, 필름 입자와 렌즈 효과는 끕니다. 눈썹이나 직물의 결이 뭉개지면 강도를 낮추세요. 모델은 픽셀 질감과 잡음을 보정하며 인체 구조나 조명 오류를 재구성하지 않습니다. 원본 해상도와 미리보기는 결과가 다를 수 있습니다.
+
 ## 내보내기 메타데이터
 
 오른쪽 **내보내기**를 펼치거나 일괄 처리 창(⌘B)에서 선택합니다. 두 화면은 같은 설정을 사용합니다.

@@ -15,6 +15,7 @@ public struct ArtifactParameters: Codable, Equatable, Sendable {
     public var vae: VAESettings
     public var aiGrain: AIGrainSettings
     public var highFrequency: HighFrequencySettings
+    public var restoration: Float?
     public var scene: SceneSettings?
     public var portrait: PortraitSettings?
     public var lens: LensSettings?

@@ -41,7 +41,7 @@ private actor PreviewWorker {
 @MainActor
 public final class StudioViewModel: ObservableObject {
     // MARK: - Pipeline & Parameters
-    @Published public var parameters: ArtifactParameters = .default {
+    @Published public var parameters: ArtifactParameters = ArtifactPreset.builtInPresets.first?.parameters ?? .default {
         didSet {
             if parameters != oldValue {
                 scheduleLivePreview()
@@ -366,7 +366,7 @@ public final class StudioViewModel: ObservableObject {
         editingPatch = false
         bypassAll = false
         selectedPresetID = ArtifactPreset.builtInPresets.first?.id
-        parameters = .default
+        parameters = builtInPresets.first?.parameters ?? .default
     }
 
     // MARK: - CoreML Model Picker

@@ -6,6 +6,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
     public let metalContext: MetalContext
     private let fftProcessor: FFTCheckerboardProcessor
     private let metalPipeline: MetalArtifactPipeline
+    private let restore = NativeRestore()
     private let coreMLRefiner: CoreMLRefiner
 
     private let cacheLock = NSLock()
@@ -66,10 +67,16 @@ public final class ProcessingCoordinator: @unchecked Sendable {
         }
         timings.checkerboardMs = (CFAbsoluteTimeGetCurrent() - fftStart) * 1000.0
 
+        let restoreStart = CFAbsoluteTimeGetCurrent()
+        let input = try restore.apply(stage1Image, amount: parameters.restoration ?? 0)
+        if (parameters.restoration ?? 0) > 0 {
+            timings.coreMLMs = (CFAbsoluteTimeGetCurrent() - restoreStart) * 1000
+        }
+
         // Stages 2, 3, 4: Metal GPU Pipeline (VAE -> AI Grain -> High-Freq & Ringing + Diff Map)
         let gpuOut = try metalPipeline.process(
             originalImage: sourceImage,
-            stage1OutputImage: stage1Image,
+            stage1OutputImage: input,
             parameters: parameters,
             patches: patches,
             generateDiffHeatmap: false,
@@ -85,7 +92,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
         if parameters.coreML.enabled, let path = parameters.coreML.modelPath, !path.isEmpty {
             let mlStart = CFAbsoluteTimeGetCurrent()
             finalImage = try coreMLRefiner.refine(image: finalImage, settings: parameters.coreML)
-            timings.coreMLMs = (CFAbsoluteTimeGetCurrent() - mlStart) * 1000.0
+            timings.coreMLMs += (CFAbsoluteTimeGetCurrent() - mlStart) * 1000.0
         }
 
         let diff = generateDiffHeatmap ? try metalPipeline.difference(sourceImage, finalImage, diffAmplification) : nil

@@ -33,7 +33,22 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
 
     // MARK: - Built-in Model-Specific Presets
 
-    public static let builtInPresets: [ArtifactPreset] = [
+    public static let restorePreset = ArtifactPreset(
+        id: UUID(uuidString: "37D8DFFC-3F54-4C36-9374-8AD26917AA4F")!,
+        name: "True Detail · 원본 결 유지",
+        subtitle: "Real-ESRGAN 원본 해상도 복원 · 합성 질감 없음",
+        category: .workflow, isBuiltIn: true,
+        parameters: {
+            var p = ArtifactParameters.bypass
+            p.restoration = 0.60
+            p.aiGrain = .init(strength: 0.72, chromaDenoise: 0.95, lumaDenoise: 0.35, shadowBoost: 0.25, textureRetention: 0.55)
+            p.checkerboard = .init(strength: 0.28, sensitivity: 0.22)
+            p.vae = .init(strength: 0.26, deblock8x8: 0.52, chromaFringe: 0.3, microSquiggle: 0)
+            return p
+        }()
+    )
+
+    public static let builtInPresets: [ArtifactPreset] = (NativeRestore.installed ? [restorePreset] : []) + [
         ArtifactPreset(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             name: "Balanced Clean",
