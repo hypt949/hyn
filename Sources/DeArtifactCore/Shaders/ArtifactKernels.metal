@@ -1164,3 +1164,77 @@ kernel void lipDetail(texture2d<float,access::sample> src [[texture(0)]],
     c.x = saturate(c.x);
     dst.write(float4(mix(original.xyz,c.xyz,u.x),original.w),id);
 }
+
+// D65 CIELAB, with sRGB transfer on either side of the pipeline's BT.709 YCbCr.
+static float3 skinLab(float3 c) {
+    float3 rgb = saturate(float3(c.x+1.5748f*c.z,c.x-.187324f*c.y-.468124f*c.z,c.x+1.8556f*c.y));
+    float3 l = select(rgb/12.92f,powr((rgb+.055f)/1.055f,float3(2.4f)),rgb>.04045f);
+    float3 xyz = float3(dot(l,float3(.4124564f,.3575761f,.1804375f))/.95047f,
+                        dot(l,float3(.2126729f,.7151522f,.072175f)),
+                        dot(l,float3(.0193339f,.119192f,.9503041f))/1.08883f);
+    float3 f = select(7.787037f*xyz+16.f/116.f,powr(xyz,float3(1.f/3.f)),xyz>.00885645f);
+    return float3(116.f*f.y-16.f,500.f*(f.x-f.y),200.f*(f.y-f.z));
+}
+
+static float3 skinYCC(float3 lab) {
+    float3 f = (lab.x+16.f)/116.f+float3(lab.y/500.f,0,-lab.z/200.f);
+    float3 xyz = select((f-16.f/116.f)/7.787037f,f*f*f,f>.20689655f)*float3(.95047f,1,1.08883f);
+    float3 l = saturate(float3(dot(xyz,float3(3.2404542f,-1.5371385f,-.4985314f)),
+                               dot(xyz,float3(-.969266f,1.8760108f,.041556f)),
+                               dot(xyz,float3(.0556434f,-.2040259f,1.0572252f))));
+    float3 rgb = select(12.92f*l,1.055f*powr(l,float3(1.f/2.4f))-.055f,l>.0031308f);
+    float y = dot(rgb,float3(.2126f,.7152f,.0722f));
+    return float3(y,(rgb.b-y)/1.8556f,(rgb.r-y)/1.5748f);
+}
+
+kernel void clearSkin(texture2d<float,access::read> src [[texture(0)]],
+                      texture2d<float,access::write> dst [[texture(1)]],
+                      texture2d<float,access::read> excluded [[texture(2)]],
+                      texture2d<float,access::sample> person [[texture(3)]],
+                      constant float2 &u [[buffer(0)]], constant float4 *boxes [[buffer(1)]],
+                      uint2 id [[thread_position_in_grid]]) {
+    int2 size = int2(src.get_width(),src.get_height()), p = int2(id);
+    if (any(p>=size)) return;
+    float4 c = src.read(id);
+    dst.write(c,id);
+    if (c.w<.999f || excluded.read(id).r>0.f) return;
+    float2 uv = (float2(id)+.5f)/float2(size);
+    float mask = 0, width = 0;
+    for (int i=0;i<int(u.y);++i) {
+        float2 f = (uv-boxes[i].xy)/boxes[i].zw;
+        float weight = 1-smoothstep(.36f,.49f,length(f*float2(1.09f,.96f)));
+        if (weight>mask) { mask=weight; width=boxes[i].z*size.x; }
+    }
+    if (mask<=0) return;
+    constexpr sampler s(coord::normalized,address::clamp_to_edge,filter::linear);
+    mask *= smoothstep(.18f,.8f,person.sample(s,uv).r)*smoothstep(.002f,.026f,c.z)
+          * (1-smoothstep(.02f,.075f,c.y))*smoothstep(.04f,.17f,c.x)*(1-smoothstep(.86f,.99f,c.x));
+    if (mask<=0) return;
+    float3 lab = skinLab(c.xyz);
+    float2 chroma = 0, gradient = 0;
+    float total = 0, coverage = 0, norm = 0;
+    int stepPx = max(1,int(round(width*.006f)));
+    for (int j=-2;j<=2;++j) for (int i=-2;i<=2;++i) {
+        int2 delta = int2(i,j);
+        uint2 q = uint2(clamp(p+delta*stepPx,int2(0),size-1));
+        float w = exp(-.32f*dot(float2(delta),float2(delta)));
+        norm += w;
+        if (excluded.read(q).r>0.f) continue;
+        coverage += w;
+        float3 neighbor = skinLab(src.read(q).xyz);
+        float3 diff = neighbor-lab;
+        gradient += w*float2(delta)*diff.x;
+        w *= exp(-.009f*diff.x*diff.x-.006f*dot(diff.yz,diff.yz));
+        chroma += w*neighbor.yz;
+        total += w;
+    }
+    // Preserve the center pixel's lightness detail. Only chroma is averaged.
+    float edge = length(gradient)/norm;
+    float mid = saturate(lab.x*.01f);
+    mid = 4.f*mid*(1.f-mid);
+    lab.yz = mix(lab.yz,chroma/total,.78f);
+    lab.x += 4.3f*mid*mid;
+    lab.y += 1.65f*smoothstep(.75f,4.f,edge)*(1-smoothstep(8.f,18.f,edge))*mid;
+    mask *= smoothstep(.54f,1.f,coverage/norm);
+    dst.write(float4(mix(c.xyz,skinYCC(lab),mask*u.x),c.w),id);
+}

@@ -267,6 +267,26 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
         }
 
         if let portrait = parameters.portrait, portrait.enabled,
+           let clarity = portrait.clearSkin, clarity > 0 {
+            let start = CFAbsoluteTimeGetCurrent()
+            if let (protection, boxes) = try PortraitSettings.skinRegions(originalImage, context) {
+                let person = try analysis.mask(originalImage, context)
+                var controls = SIMD2<Float>(min(1, clarity), Float(boxes.count))
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setTexture(protection, index: 2)
+                    encoder.setTexture(person, index: 3)
+                    encoder.setBytes(&controls, length: 8, index: 0)
+                    boxes.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 1) }
+                    context.dispatch2D(encoder: encoder, pipeline: context.clearSkin, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+            highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
+        if let portrait = parameters.portrait, portrait.enabled,
            portrait.pores > 0 || portrait.hair > 0 {
             let start = CFAbsoluteTimeGetCurrent()
             var faces = portrait.faceOnly ? try PortraitSettings.regions(originalImage) : []

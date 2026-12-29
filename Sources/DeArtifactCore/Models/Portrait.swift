@@ -16,6 +16,43 @@ public struct LipSettings: Codable, Equatable, Sendable {
 public struct PortraitSettings: Codable, Equatable, Sendable {
     public var enabled = true
     public var faceOnly = true
+    public var clearSkin: Float?
+
+    // Vision points are bottom-up. Draw into a top-down single-channel exclusion map.
+    static func skinRegions(_ image: CGImage, _ context: MetalContext) throws -> (MTLTexture, [SIMD4<Float>])? {
+        let request = VNDetectFaceLandmarksRequest()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        guard let faces = request.results, !faces.isEmpty else { return nil }
+        let size = CGSize(width: image.width, height: image.height)
+        guard let bitmap = CGContext(data: nil, width: image.width, height: image.height,
+                                     bitsPerComponent: 8, bytesPerRow: image.width,
+                                     space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
+              let bytes = bitmap.data else { throw MetalEngineError.imageConversionFailed }
+        bitmap.setFillColor(gray: 1, alpha: 1)
+        bitmap.setStrokeColor(gray: 1, alpha: 1)
+        bitmap.setLineJoin(.round)
+        bitmap.setLineCap(.round)
+        var boxes = [SIMD4<Float>]()
+        for face in faces.prefix(32) {
+            let b = face.boundingBox
+            guard b.width*size.width >= 90, abs(face.yaw?.doubleValue ?? 0) < 0.92,
+                  let lm = face.landmarks, let left = lm.leftEye, let right = lm.rightEye,
+                  let lb = lm.leftEyebrow, let rb = lm.rightEyebrow, let lips = lm.outerLips else { continue }
+            boxes.append(SIMD4(Float(b.midX), Float(1-b.midY), Float(b.width), Float(b.height)))
+            for (i, shape) in [left,right,lips,lb,rb].enumerated() {
+                bitmap.setLineWidth(b.width*size.width*(i < 3 ? 0.026 : 0.055))
+                bitmap.addLines(between: shape.pointsInImage(imageSize: size))
+                bitmap.closePath()
+                bitmap.drawPath(using: .fillStroke)
+            }
+        }
+        guard !boxes.isEmpty else { return nil }
+        let map = try context.makeTexture(width: image.width, height: image.height, pixelFormat: .r8Unorm)
+        map.replace(region: MTLRegionMake2D(0,0,image.width,image.height), mipmapLevel: 0,
+                    withBytes: bytes, bytesPerRow: image.width)
+        return (map,boxes)
+    }
+
     public var pores: Float = 0.46
     public var scale: Float = 0.4
     public var lips: LipSettings?

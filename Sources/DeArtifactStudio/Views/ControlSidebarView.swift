@@ -56,6 +56,9 @@ public struct ControlSidebarView: View {
                 Toggle("감지된 얼굴과 주변만", isOn: p.faceOnly)
                 Text(p.wrappedValue.faceOnly ? "얼굴을 찾지 못하면 이 단계는 건너뜁니다." : "화면 전체에 적용해 배경 무늬도 바뀔 수 있습니다.")
                     .font(.caption).foregroundStyle(.secondary)
+                SliderRow("투명 피부 · 혈색", value: Binding(
+                    get: { p.wrappedValue.clearSkin ?? 0 },
+                    set: { p.wrappedValue.clearSkin = $0 }), defaultValue: 0)
                 SliderRow("피부 결 복원 · 모공 합성", value: p.pores, defaultValue: 0.46)
                 SliderRow("모공 크기", value: p.scale, defaultValue: 0.4)
                 lipControls(p)

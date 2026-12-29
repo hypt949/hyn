@@ -47,6 +47,7 @@ public final class MetalContext: @unchecked Sendable {
     public let aiGrainLumaNLM: MTLComputePipelineState
     public let structureTensor: MTLComputePipelineState
     public let highFreqSuppress: MTLComputePipelineState
+    let clearSkin: MTLComputePipelineState
     let lipDetail: MTLComputePipelineState
     let portraitDetail: MTLComputePipelineState
     let lensRender: MTLComputePipelineState
@@ -87,6 +88,7 @@ public final class MetalContext: @unchecked Sendable {
         self.aiGrainLumaNLM = try makePipeline("aiGrainLumaNLM")
         self.structureTensor = try makePipeline("structureTensorCompute")
         self.highFreqSuppress = try makePipeline("highFreqSuppressAndDering")
+        self.clearSkin = try makePipeline("clearSkin")
         self.lipDetail = try makePipeline("lipDetail")
         self.portraitDetail = try makePipeline("portraitDetail")
         self.lensRender = try makePipeline("lensRender")

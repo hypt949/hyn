@@ -1,3 +1,4 @@
+import Metal
 import XCTest
 import CoreGraphics
 @testable import DeArtifactCore
@@ -97,6 +98,31 @@ final class PortraitTests: XCTestCase {
         p.lens = lens
         // Bilinear resampling keeps about 0.83 here, Catmull-Rom about 0.97.
         XCTAssertGreaterThan(contrast(try render(p, image: stripes)) / contrast(base), 0.92)
+    }
+
+    func testClearSkinProtectsFacialFeatures() throws {
+        guard let path = ProcessInfo.processInfo.environment["HYN_FACE_FIXTURE"] else {
+            throw XCTSkip("Set HYN_FACE_FIXTURE to a frontal portrait.")
+        }
+        let image = try ImageIOHelper.load(from: URL(fileURLWithPath: path)).image
+        let (map, _) = try XCTUnwrap(PortraitSettings.skinRegions(image, MetalContext()))
+        var excluded = [UInt8](repeating: 0, count: image.width*image.height)
+        excluded.withUnsafeMutableBytes {
+            map.getBytes($0.baseAddress!, bytesPerRow: image.width,
+                         from: MTLRegionMake2D(0,0,image.width,image.height), mipmapLevel: 0)
+        }
+        XCTAssertTrue(excluded.contains(255))
+        var p = ArtifactParameters.bypass
+        p.portrait = PortraitSettings()
+        p.portrait?.pores = 0
+        p.portrait?.hair = 0
+        let base = try render(p, image: image)
+        p.portrait?.clearSkin = 0.7
+        let result = try render(p, image: image)
+        XCTAssertFalse(base == result)
+        XCTAssertFalse(excluded.indices.contains { i in
+            excluded[i] == 255 && base[4*i..<(4*i+4)] != result[4*i..<(4*i+4)]
+        })
     }
 
     func testPortraitFixture() throws {
