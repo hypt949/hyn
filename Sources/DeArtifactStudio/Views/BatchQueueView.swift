@@ -17,14 +17,14 @@ public struct BatchQueueView: View {
             // Header
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("배치(일괄) 처리 큐")
+                    Text(tr("배치(일괄) 처리 큐"))
                         .font(.system(size: 17, weight: .bold))
-                    Text("현재 설정된 4대 아티팩트 제거 파이프라인을 모든 이미지에 원본 해상도로 일괄 적용합니다.")
+                    Text(tr("현재 설정된 4대 아티팩트 제거 파이프라인을 모든 이미지에 원본 해상도로 일괄 적용합니다."))
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("닫기") { dismiss() }
+                Button(tr("닫기")) { dismiss() }
                     .keyboardShortcut(.escape, modifiers: [])
             }
             .padding(18)
@@ -38,7 +38,7 @@ public struct BatchQueueView: View {
                         Button {
                             viewModel.addFilesToBatchPanel()
                         } label: {
-                            Label("파일 / 폴더 추가", systemImage: "plus")
+                            Label(tr("파일 / 폴더 추가"), systemImage: "plus")
                         }
                         .controlSize(.small)
                         .disabled(viewModel.isBatchRunning)
@@ -46,14 +46,14 @@ public struct BatchQueueView: View {
                         Button {
                             viewModel.clearBatchQueue()
                         } label: {
-                            Label("목록 비우기", systemImage: "trash")
+                            Label(tr("목록 비우기"), systemImage: "trash")
                         }
                         .controlSize(.small)
                         .disabled(viewModel.isBatchRunning || viewModel.batchItems.isEmpty)
 
                         Spacer()
 
-                        Text("총 \(viewModel.batchItems.count)개 파일")
+                        Text(tr("총 {0}개 파일", "\(viewModel.batchItems.count)"))
                             .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
@@ -66,14 +66,14 @@ public struct BatchQueueView: View {
                             Image(systemName: "photo.stack")
                                 .font(.system(size: 34))
                                 .foregroundStyle(.secondary)
-                            Text("여기에 이미지나 폴더를 드래그 앤 드롭하세요")
+                            Text(tr("여기에 이미지나 폴더를 드래그 앤 드롭하세요"))
                                 .font(.system(size: 13, weight: .medium))
-                            Text("하위 폴더의 PNG · JPG · HEIC · TIFF 파일도 자동으로 수집됩니다.")
+                            Text(tr("하위 폴더의 PNG · JPG · HEIC · TIFF 파일도 자동으로 수집됩니다."))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(isDropTargeted ? Color.cyan.opacity(0.1) : Color.clear)
+                        .background(isDropTargeted ? Theme.accent.opacity(0.1) : Color.clear)
                     } else {
                         List {
                             ForEach(viewModel.batchItems) { item in
@@ -93,15 +93,15 @@ public struct BatchQueueView: View {
                 // Right: Output Settings
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text("출력 설정")
+                        Text(tr("출력 설정"))
                             .font(.system(size: 13, weight: .bold))
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("출력 폴더")
+                            Text(tr("출력 폴더"))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                             HStack {
-                                Text(viewModel.batchOutputDirectory?.path ?? "선택되지 않음")
+                                Text(viewModel.batchOutputDirectory?.path ?? tr("선택되지 않음"))
                                     .font(.system(size: 11, design: .monospaced))
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -109,7 +109,7 @@ public struct BatchQueueView: View {
                                     .padding(6)
                                     .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
 
-                                Button("변경") {
+                                Button(tr("변경")) {
                                     viewModel.chooseBatchOutputFolder()
                                 }
                                 .controlSize(.small)
@@ -118,7 +118,7 @@ public struct BatchQueueView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("파일 포맷")
+                            Text(tr("파일 포맷"))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                             Picker("", selection: $viewModel.exportSettings.format) {
@@ -133,7 +133,7 @@ public struct BatchQueueView: View {
                         if viewModel.exportSettings.format.supportsQuality {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text("압축 품질")
+                                    Text(tr("압축 품질"))
                                         .font(.system(size: 11, weight: .medium))
                                         .foregroundStyle(.secondary)
                                     Spacer()
@@ -147,7 +147,7 @@ public struct BatchQueueView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
-                            Text("파일명 접미사")
+                            Text(tr("파일명 접미사"))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(.secondary)
                             TextField("_clean", text: $viewModel.exportSettings.filenameSuffix)
@@ -159,7 +159,7 @@ public struct BatchQueueView: View {
                         MetadataPicker(settings: $viewModel.exportSettings)
                             .disabled(viewModel.isBatchRunning)
 
-                        Toggle("동일 파일명 덮어쓰기", isOn: $viewModel.exportSettings.overwriteExisting)
+                        Toggle(tr("동일 파일명 덮어쓰기"), isOn: $viewModel.exportSettings.overwriteExisting)
                             .font(.system(size: 11.5))
                             .toggleStyle(.checkbox)
                             .disabled(viewModel.isBatchRunning)
@@ -170,7 +170,7 @@ public struct BatchQueueView: View {
                             Button {
                                 viewModel.revealBatchOutputInFinder()
                             } label: {
-                                Label("Finder에서 출력 폴더 열기", systemImage: "folder")
+                                Label(tr("Finder에서 출력 폴더 열기"), systemImage: "folder")
                                     .frame(maxWidth: .infinity)
                             }
                             .controlSize(.regular)
@@ -179,7 +179,7 @@ public struct BatchQueueView: View {
                     .padding(16)
                 }
                 .frame(width: 280)
-                .background(Color(red: 0.11, green: 0.115, blue: 0.135))
+                .background(Theme.panel)
             }
 
             Divider()
@@ -192,8 +192,8 @@ public struct BatchQueueView: View {
                             value: Double(viewModel.batchCompletedCount),
                             total: Double(max(1, viewModel.batchItems.count))
                         )
-                        .tint(.cyan)
-                        Text("진행률: \(viewModel.batchCompletedCount) / \(viewModel.batchItems.count)")
+                        .tint(Theme.accent)
+                        Text(tr("진행률: {0} / {1}", "\(viewModel.batchCompletedCount)", "\(viewModel.batchItems.count)"))
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.secondary)
                     }
@@ -206,7 +206,7 @@ public struct BatchQueueView: View {
                     Button(role: .destructive) {
                         viewModel.cancelBatchProcessing()
                     } label: {
-                        Label("중단", systemImage: "stop.fill")
+                        Label(tr("중단"), systemImage: "stop.fill")
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.red)
@@ -214,11 +214,11 @@ public struct BatchQueueView: View {
                     Button {
                         viewModel.startBatchProcessing()
                     } label: {
-                        Label("일괄 처리 시작 (\(viewModel.batchItems.count)개)", systemImage: "play.fill")
+                        Label(tr("일괄 처리 시작 ({0}개)", "\(viewModel.batchItems.count)"), systemImage: "play.fill")
                             .padding(.horizontal, 8)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.cyan)
+                    .tint(Theme.accent)
                     .disabled(viewModel.batchItems.isEmpty || viewModel.batchOutputDirectory == nil)
                 }
             }
@@ -243,7 +243,7 @@ public struct BatchQueueView: View {
                             .foregroundStyle(.secondary)
                     }
                     if let peaks = item.detectedCheckerboardPeaks, peaks > 0 {
-                        Text("FFT 피크 \(peaks)개 제거")
+                        Text(tr("FFT 피크 {0}개 제거", "\(peaks)"))
                             .font(.system(size: 10))
                             .foregroundStyle(.purple)
                     }

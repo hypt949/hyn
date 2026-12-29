@@ -1,3 +1,4 @@
+import DeArtifactCore
 import AppKit
 import SwiftUI
 
@@ -11,72 +12,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
     }
+
+    /// Files opened from Finder ("Open With", dropping on the Dock icon) or `open -a`.
+    /// URLs that arrive before the window is ready wait until it sets the handler.
+    var openHandler: (([URL]) -> Void)? {
+        didSet {
+            if let openHandler, !pendingURLs.isEmpty { openHandler(pendingURLs); pendingURLs = [] }
+        }
+    }
+    private var pendingURLs: [URL] = []
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if let openHandler { openHandler(urls) } else { pendingURLs += urls }
+    }
 }
 
 @main
 struct DeArtifactStudioApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var viewModel = StudioViewModel()
+    @AppStorage(AppLanguage.defaultsKey) private var language = AppLanguage.current.rawValue
 
     var body: some Scene {
         WindowGroup("DeArtifact Studio") {
             ContentView(viewModel: viewModel)
+                .onAppear {
+                    appDelegate.openHandler = { [viewModel] urls in viewModel.handleDroppedURLs(urls) }
+                }
         }
         .windowStyle(.titleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultSize(width: 1320, height: 840)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("이미지 / 폴더 열기...") {
+                Button(tr("이미지 / 폴더 열기...")) {
                     viewModel.openImagePanel()
                 }
                 .keyboardShortcut("o", modifiers: .command)
 
-                Button("내장 AI 아티팩트 데모 열기") {
+                Button(tr("테스트 패턴 열기")) {
                     viewModel.loadSyntheticDemoImage()
                 }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
 
                 Divider()
 
-                Button("클린 이미지 내보내기...") {
+                Button(tr("클린 이미지 내보내기...")) {
                     viewModel.exportCurrentImagePanel()
                 }
                 .keyboardShortcut("e", modifiers: .command)
                 .disabled(viewModel.sourceAsset == nil)
 
-                Button("배치 처리 큐 열기...") {
+                Button(tr("배치 처리 큐 열기...")) {
                     viewModel.showBatchSheet = true
                 }
                 .keyboardShortcut("b", modifiers: .command)
             }
 
-            CommandMenu("보기 & 비교") {
-                Button("2D FFT 스펙트럼 토글") {
+            CommandMenu(tr("언어")) {
+                Picker(tr("언어"), selection: $language) {
+                    ForEach(AppLanguage.allCases) { Text($0.displayName).tag($0.rawValue) }
+                }
+                .pickerStyle(.inline)
+            }
+
+            CommandMenu(tr("보기 & 비교")) {
+                Button(tr("2D FFT 스펙트럼 토글")) {
                     withAnimation(.easeInOut(duration: 0.18)) {
                         viewModel.showFFTInspector.toggle()
                     }
                 }
                 .keyboardShortcut("f", modifiers: .command)
 
-                Button("전체 바이패스 토글") {
+                Button(tr("전체 바이패스 토글")) {
                     viewModel.bypassAll.toggle()
                 }
                 .keyboardShortcut("\\", modifiers: [.command])
 
                 Divider()
 
-                Button("확대 (+)") {
+                Button(tr("확대 (+)")) {
                     viewModel.setZoom(viewModel.zoomScale * 1.35)
                 }
                 .keyboardShortcut("+", modifiers: .command)
 
-                Button("축소 (-)") {
+                Button(tr("축소 (-)")) {
                     viewModel.setZoom(viewModel.zoomScale / 1.35)
                 }
                 .keyboardShortcut("-", modifiers: .command)
 
-                Button("창에 맞추기 (100%)") {
+                Button(tr("창에 맞추기 (100%)")) {
                     viewModel.setZoom(1.0)
                 }
                 .keyboardShortcut("0", modifiers: .command)

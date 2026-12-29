@@ -20,6 +20,9 @@ public struct ArtifactParameters: Codable, Equatable, Sendable {
     public var portrait: PortraitSettings?
     public var lens: LensSettings?
     public var photo: PhotoSettings?
+    /// Whole-image repeating pattern removal; nil (older files) means off.
+    public var periodic: PeriodicPatternSettings?
+    public var residualStrength: Float?
     public var coreML: CoreMLSettings
 
     public init(
@@ -45,6 +48,25 @@ public struct ArtifactParameters: Codable, Equatable, Sendable {
         highFrequency: .init(enabled: false),
         coreML: .init(enabled: false)
     )
+}
+
+// MARK: - Whole-Image Periodic Pattern Removal
+
+public struct PeriodicPatternSettings: Codable, Equatable, Sendable {
+    public var enabled: Bool
+    /// How far each line is pulled down toward its background (0 ... 1).
+    public var strength: Float
+    /// 0 finds only obvious patterns; 1 also finds faint ones (with more risk of touching real texture).
+    public var sensitivity: Float
+    /// Also look for and remove colour (Cb/Cr) patterns.
+    public var includeChroma: Bool
+
+    public init(enabled: Bool = true, strength: Float = 1.0, sensitivity: Float = 0.5, includeChroma: Bool = true) {
+        self.enabled = enabled
+        self.strength = strength
+        self.sensitivity = sensitivity
+        self.includeChroma = includeChroma
+    }
 }
 
 // MARK: - Stage 1: Checkerboard Artifacts (2D FFT Adaptive Notch)

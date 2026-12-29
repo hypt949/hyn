@@ -6,8 +6,8 @@ enum AnalysisError: LocalizedError {
     case missingDepth, badDepth
     var errorDescription: String? {
         switch self {
-        case .missingDepth: return "깊이 모델이 없습니다. 프로젝트에서 bash scripts/install_depth.sh 실행 후 다시 시도하세요."
-        case .badDepth: return "깊이 모델의 입력 또는 출력 형식이 맞지 않습니다."
+        case .missingDepth: return tr("깊이 모델이 없습니다. 프로젝트에서 bash scripts/install_depth.sh 실행 후 다시 시도하세요.")
+        case .badDepth: return tr("깊이 모델의 입력 또는 출력 형식이 맞지 않습니다.")
         }
     }
 }

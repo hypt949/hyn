@@ -1238,3 +1238,66 @@ kernel void clearSkin(texture2d<float,access::read> src [[texture(0)]],
     mask *= 1.f-protection;
     dst.write(float4(mix(c.xyz,skinYCC(lab),mask*u.x),c.w),id);
 }
+
+// MARK: - Whole-Image Periodic Pattern Removal
+
+struct PeriodicDemodParams {
+    uint width; uint height; uint D; uint cw; uint ch; uint pad;
+    float2 f0;   // the line
+    float2 f1;   // background beside it
+    float2 f2;   // background on the other side
+};
+
+/// One thread per D×D cell: sums (plane − smooth)·e^{-iθ} for three frequencies, plus the pixel count.
+kernel void periodicDemod(
+    texture2d<float, access::read> plane [[texture(0)]],
+    texture2d<float, access::read> smooth [[texture(1)]],
+    device float *cells [[buffer(0)]],
+    constant PeriodicDemodParams &p [[buffer(1)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= p.cw || gid.y >= p.ch) return;
+    float a0r = 0, a0i = 0, a1r = 0, a1i = 0, a2r = 0, a2i = 0, n = 0;
+    uint x0 = gid.x * p.D, y0 = gid.y * p.D;
+    uint x1 = min(x0 + p.D, p.width), y1 = min(y0 + p.D, p.height);
+    for (uint y = y0; y < y1; y++) {
+        for (uint x = x0; x < x1; x++) {
+            float v = plane.read(uint2(x, y)).r - smooth.read(uint2(x, y)).r;
+            float2 pos = float2(x, y);
+            float c, s;
+            s = sincos(6.28318530718f * fract(dot(p.f0, pos)), c); a0r += v * c; a0i -= v * s;
+            s = sincos(6.28318530718f * fract(dot(p.f1, pos)), c); a1r += v * c; a1i -= v * s;
+            s = sincos(6.28318530718f * fract(dot(p.f2, pos)), c); a2r += v * c; a2i -= v * s;
+            n += 1;
+        }
+    }
+    device float *o = cells + (gid.y * p.cw + gid.x) * 7;
+    o[0] = a0r; o[1] = a0i; o[2] = a1r; o[3] = a1i; o[4] = a2r; o[5] = a2i; o[6] = n;
+}
+
+struct PeriodicSynthParams {
+    uint width; uint height; uint cw; uint ch;
+    float D; float factor;
+    float2 f;
+};
+
+/// plane −= factor·Re(c·e^{iθ}), with the local amplitude c interpolated between cell centres.
+kernel void periodicSynth(
+    texture2d<float, access::read_write> plane [[texture(0)]],
+    device const float2 *amp [[buffer(0)]],
+    constant PeriodicSynthParams &p [[buffer(1)]],
+    uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= p.width || gid.y >= p.height) return;
+    float gx = clamp((float(gid.x) + 0.5f) / p.D - 0.5f, 0.0f, float(p.cw - 1));
+    float gy = clamp((float(gid.y) + 0.5f) / p.D - 0.5f, 0.0f, float(p.ch - 1));
+    uint x0 = uint(gx), y0 = uint(gy);
+    uint x1 = min(x0 + 1, p.cw - 1), y1 = min(y0 + 1, p.ch - 1);
+    float tx = gx - float(x0), ty = gy - float(y0);
+    float2 c = mix(mix(amp[y0 * p.cw + x0], amp[y0 * p.cw + x1], tx),
+                   mix(amp[y1 * p.cw + x0], amp[y1 * p.cw + x1], tx), ty);
+    float cs;
+    float sn = sincos(6.28318530718f * fract(dot(p.f, float2(gid))), cs);
+    float v = plane.read(gid).r;
+    plane.write(float4(v - p.factor * (c.x * cs - c.y * sn)), gid);
+}

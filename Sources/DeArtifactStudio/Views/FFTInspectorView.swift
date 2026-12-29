@@ -12,109 +12,92 @@ public struct FFTInspectorView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header
-            HStack {
-                Label("2D FFT 주파수 스펙트럼 인스펙터", systemImage: "waveform.and.magnifyingglass")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(.white)
+        ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Label(tr("FFT 스펙트럼"), systemImage: "waveform.and.magnifyingglass")
+                    .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize()
                 Spacer()
-                Picker("", selection: $viewModel.fftSpectrumMode) {
-                    ForEach(FFTSpectrumMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: 220)
-
-                Toggle("피크 표시", isOn: $viewModel.showFFTPeakMarkers)
+                GlassTabs(items: FFTSpectrumMode.allCases, selection: $viewModel.fftSpectrumMode) { tr($0.rawValue) }
+                    .frame(maxWidth: 330)
+                Toggle(tr("피크 표시"), isOn: $viewModel.showFFTPeakMarkers)
                     .toggleStyle(.checkbox)
-                    .controlSize(.small)
-                    .font(.system(size: 11))
-
+                    .fixedSize()
                 Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        viewModel.showFFTInspector = false
-                    }
+                    withAnimation(Theme.motion) { viewModel.showFFTInspector = false }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .help(tr("닫기"))
             }
 
             if let fft = viewModel.fftInspection {
                 HStack(alignment: .top, spacing: 16) {
-                    // Spectrum Square Display
                     spectrumCanvas(fft: fft)
-                        .frame(width: 208, height: 208)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                        )
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(minWidth: 120, maxWidth: 520)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.stroke))
 
-                    // Diagnostics & Metrics
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 12) {
-                            metricCard(
-                                title: "검출 피크 · 전 → 후",
-                                value: "\(fft.detectedPeaks.count) → \(fft.peaksAfter.count)개",
-                                subtitle: "고조파 \(fft.detectedPeaks.filter(\.isHarmonicGrid).count) → \(fft.peaksAfter.filter(\.isHarmonicGrid).count)개",
-                                color: fft.peaksAfter.isEmpty ? .green : .purple
-                            )
-
-                            metricCard(
-                                title: "FFT 해상도",
-                                value: "\(fft.fftSize)×\(fft.fftSize)",
-                                subtitle: String(format: "연산: %.1f ms", viewModel.timings.checkerboardMs),
-                                color: .cyan
-                            )
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(tr("측정값")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        groupBox {
+                            row(tr("피크"), "\(fft.detectedPeaks.count) → \(fft.peaksAfter.count)",
+                                good: !fft.detectedPeaks.isEmpty && fft.peaksAfter.isEmpty)
+                            Divider()
+                            row(tr("고조파"), "\(fft.detectedPeaks.filter(\.isHarmonicGrid).count) → \(fft.peaksAfter.filter(\.isHarmonicGrid).count)")
+                            Divider()
+                            row(tr("평균 감쇠"), String(format: "%.1f dB", fft.attenuationDB))
+                                .help(tr("원본 피크 위치의 평균 진폭 감쇠량입니다. 피크 수가 같아도 강도는 줄어들 수 있습니다."))
+                            Divider()
+                            row(tr("해상도"), "\(fft.fftSize) × \(fft.fftSize)")
+                            Divider()
+                            row(tr("연산 시간"), String(format: "%.1f ms", viewModel.timings.checkerboardMs))
                         }
 
-                        // Checkerboard Severity Before -> After Gauge
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("체커보드 / 주기적 아티팩트 지수")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text(String(format: "평균 감쇠 %.1f dB", fft.attenuationDB))
-                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.cyan)
-                                    .help("원본 피크 위치의 평균 진폭 감쇠량입니다. 피크 수가 같아도 강도는 줄어들 수 있습니다.")
-                            }
-
-                            severityBar(label: "Before", value: fft.severityBefore, color: .orange)
-                            severityBar(label: "After ", value: fft.severityAfter, color: .cyan)
+                        Text(tr("주기 아티팩트 지수")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            .padding(.top, 6)
+                        groupBox {
+                            severityBar(label: tr("보정 전"), value: fft.severityBefore)
+                            Divider()
+                            severityBar(label: tr("보정 후"), value: fft.severityAfter)
                         }
-                        .padding(10)
-                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-
-                        Text("중앙(DC)은 자연스러운 저주파 형태이며, 외곽·모서리의 밝은 점(빨간 표적)이 업샘플러·VAE의 체커보드(2×2 / 4×4) 주기 스파이크입니다.")
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                Text(tr("중앙(DC)은 자연스러운 저주파 형태이며, 외곽·모서리의 밝은 점(빨간 표적)이 업샘플러·VAE의 체커보드(2×2 / 4×4) 주기 스파이크입니다."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
-                HStack {
-                    Spacer()
-                    Text("이미지를 열면 실시간 2D FFT 주파수 스펙트럼과 체커보드 피크가 표시됩니다.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                }
-                .frame(height: 120)
+                Text(tr("이미지를 열면 실시간 2D FFT 주파수 스펙트럼과 체커보드 피크가 표시됩니다."))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 100)
             }
         }
-        .padding(12)
-        .background(Color(red: 0.11, green: 0.115, blue: 0.14))
-        .overlay(alignment: .top) {
-            Divider().background(Color.white.opacity(0.12))
+        .padding(14)
+        }
+        .background(.background)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func groupBox<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 8) { content() }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func row(_ label: String, _ value: String, good: Bool = false) -> some View {
+        HStack {
+            Text(label)
+            Spacer()
+            if good { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+            Text(value).monospacedDigit().foregroundStyle(.secondary)
         }
     }
 
@@ -194,45 +177,15 @@ public struct FFTInspectorView: View {
         }
     }
 
-    private func metricCard(title: String, value: String, subtitle: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(.system(size: 10.5, weight: .medium))
+    private func severityBar(label: String, value: Double) -> some View {
+        HStack(spacing: 12) {
+            Text(label).frame(width: 64, alignment: .leading)
+            ProgressView(value: min(max(value / 100, 0), 1))
+                .progressViewStyle(.linear)
+            Text(String(format: "%.0f%%", value))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
-            Text(value)
-                .font(.system(size: 16, weight: .bold, design: .monospaced))
-                .foregroundStyle(color)
-            Text(subtitle)
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func severityBar(label: String, value: Double, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
-
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.09))
-                    Capsule()
-                        .fill(color)
-                        .frame(width: max(4, geo.size.width * CGFloat(min(max(value / 100.0, 0), 1))))
-                }
-            }
-            .frame(height: 7)
-
-            Text(String(format: "%3.0f%%", value))
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.88))
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: 40, alignment: .trailing)
         }
     }
 }

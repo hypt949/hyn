@@ -10,9 +10,9 @@ public enum ImageIOError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .loadFailed(let url):
-            return "이미지를 열 수 없습니다: \(url.lastPathComponent)"
+            return tr("이미지를 열 수 없습니다: {0}", "\(url.lastPathComponent)")
         case .saveFailed(let url):
-            return "이미지를 저장할 수 없습니다: \(url.lastPathComponent)"
+            return tr("이미지를 저장할 수 없습니다: {0}", "\(url.lastPathComponent)")
         }
     }
 }
@@ -122,10 +122,6 @@ public enum ImageIOHelper {
 
         if settings.metadataMode == .synthetic {
             let metadata = CGImageMetadataCreateMutable()
-            let tool = "DeArtifact Studio - Synthetic metadata"
-            let profile = "Synthetic metadata · Apple \(settings.selectedCamera.rawValue) · \(settings.selectedLens.rawValue) · Auto exposure / Auto WB"
-            CGImageMetadataSetValueWithPath(metadata, nil, "xmp:Label" as CFString, profile as CFString)
-            CGImageMetadataSetValueWithPath(metadata, nil, "xmp:CreatorTool" as CFString, tool as CFString)
             CGImageMetadataSetValueWithPath(metadata, nil, "tiff:Make" as CFString, "Apple" as CFString)
             CGImageMetadataSetValueWithPath(metadata, nil, "tiff:Model" as CFString, settings.selectedCamera.rawValue as CFString)
             CGImageDestinationAddImageAndMetadata(dest, image, metadata, props as CFDictionary)
@@ -253,10 +249,10 @@ public enum ImageIOHelper {
             if let text = String(data: payload.prefix(64), encoding: .utf8) ?? String(data: payload.prefix(64), encoding: .isoLatin1) {
                 let lower = text.lowercased()
                 if lower.hasPrefix("workflow\0") || lower.hasPrefix("prompt\0") {
-                    return "ComfyUI Metadata 감지됨"
+                    return tr("ComfyUI Metadata 감지됨")
                 }
                 if lower.hasPrefix("parameters\0") {
-                    return "A1111 / Forge Prompt 감지됨"
+                    return tr("A1111 / Forge Prompt 감지됨")
                 }
             }
         }
@@ -383,7 +379,7 @@ public enum ImageIOHelper {
             image: cg,
             properties: [:],
             pngTextChunks: [],
-            detectedAIWorkflowTag: "내장 합성 AI 아티팩트 데모 (Checkerboard + VAE + AI Grain + HF Fizz)"
+            detectedAIWorkflowTag: tr("내장 합성 AI 아티팩트 데모 (Checkerboard + VAE + AI Grain + HF Fizz)")
         )
     }
 }

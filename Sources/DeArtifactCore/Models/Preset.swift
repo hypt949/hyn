@@ -58,6 +58,29 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
             parameters: .default
         ),
         ArtifactPreset(
+            id: UUID(uuidString: "95C4EF91-7982-450A-BBE6-267DE9EA96E8")!,
+            name: "Residual Clean",
+            subtitle: "여러 영역에서 공통으로 나타나는 미세 잔차 완화",
+            category: .workflow, isBuiltIn: true,
+            parameters: {
+                var p = ArtifactParameters.bypass
+                p.residualStrength = 1
+                p.periodic = .init(enabled: false)
+                return p
+            }()
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-00000000000B")!,
+            name: "Adaptive FFT",
+            subtitle: "사진마다 반복 주기와 방향을 자동 감지해 완화",
+            category: .workflow, isBuiltIn: true,
+            parameters: {
+                var p = ArtifactParameters.bypass
+                p.periodic = .init()
+                return p
+            }()
+        ),
+        ArtifactPreset(
             id: UUID(uuidString: "7F6D4182-ACB6-49DB-82DC-F4F456AC6FE9")!,
             name: "Scene Repair · 정밀 보정",
             subtitle: "반복 무늬·눈·인물 경계·명암 보정",
@@ -100,9 +123,48 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
             }()
         ),
         ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000008")!,
+            name: "GPT Image",
+            subtitle: "과한 매끈함·윤곽 샤프닝 헤일로·평면의 미세 색얼룩 완화",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.30, sensitivity: 0.35, notchRadius: 2.0, includeChroma: false, lowFreqProtection: 0.20),
+                vae: .init(enabled: true, strength: 0.30, deblock8x8: 0.25, chromaFringe: 0.45, microSquiggle: 0.30),
+                aiGrain: .init(enabled: true, strength: 0.45, chromaDenoise: 0.70, lumaDenoise: 0.30, shadowBoost: 0.45, textureRetention: 0.45),
+                highFrequency: .init(enabled: true, strength: 0.55, deringStrength: 0.70, edgeProtection: 0.88, fineScaleFocus: 0.55, detailRestore: 0.32)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000009")!,
+            name: "Nano Banana (Gemini)",
+            subtitle: "사진형 결과의 압축 블록·암부 색노이즈·미세 격자 정리, 질감은 유지",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.40, sensitivity: 0.42, notchRadius: 2.2, includeChroma: true, lowFreqProtection: 0.18),
+                vae: .init(enabled: true, strength: 0.38, deblock8x8: 0.45, chromaFringe: 0.50, microSquiggle: 0.32),
+                aiGrain: .init(enabled: true, strength: 0.52, chromaDenoise: 0.80, lumaDenoise: 0.36, shadowBoost: 0.68, textureRetention: 0.40),
+                highFrequency: .init(enabled: true, strength: 0.45, deringStrength: 0.50, edgeProtection: 0.88, fineScaleFocus: 0.62, detailRestore: 0.28)
+            )
+        ),
+        ArtifactPreset(
+            id: UUID(uuidString: "00000000-0000-0000-0000-00000000000A")!,
+            name: "Seedream",
+            subtitle: "고해상도 출력의 타일 경계 격자·과샤프닝·글자 주변 링잉 억제",
+            category: .model,
+            isBuiltIn: true,
+            parameters: ArtifactParameters(
+                checkerboard: .init(enabled: true, strength: 0.60, sensitivity: 0.55, notchRadius: 2.5, includeChroma: false, lowFreqProtection: 0.15),
+                vae: .init(enabled: true, strength: 0.45, deblock8x8: 0.50, chromaFringe: 0.55, microSquiggle: 0.40),
+                aiGrain: .init(enabled: true, strength: 0.50, chromaDenoise: 0.72, lumaDenoise: 0.42, shadowBoost: 0.55, textureRetention: 0.30),
+                highFrequency: .init(enabled: true, strength: 0.65, deringStrength: 0.80, edgeProtection: 0.86, fineScaleFocus: 0.66, detailRestore: 0.22)
+            )
+        ),
+        ArtifactPreset(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
-            name: "Flux.1 (Dev / Schnell)",
-            subtitle: "Flux 특유의 미세 모래 질감(AI Grain)·고주파 샤프닝·약한 VAE 패턴 제거",
+            name: "FLUX.2 / FLUX 3",
+            subtitle: "FLUX 계열의 미세 모래 질감·고주파 샤프닝·약한 VAE 패턴 제거",
             category: .model,
             isBuiltIn: true,
             parameters: ArtifactParameters(
@@ -114,7 +176,7 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
         ),
         ArtifactPreset(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
-            name: "Midjourney v6 / v7",
+            name: "Midjourney V7 / V8",
             subtitle: "고주파 그릿(Grit)·과샤프닝 링잉 억제 및 자연스러운 필름 질감 보존",
             category: .model,
             isBuiltIn: true,
@@ -127,7 +189,7 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
         ),
         ArtifactPreset(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
-            name: "SDXL / SD 1.5",
+            name: "SDXL · Pony · Illustrious",
             subtitle: "강한 VAE 8×8 블록·보라/초록 색수차 프린징·체커보드·그림자 색노이즈 집중 제거",
             category: .model,
             isBuiltIn: true,
@@ -140,7 +202,7 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
         ),
         ArtifactPreset(
             id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!,
-            name: "ComfyUI / Upscaler Fix",
+            name: "Upscaler · Tiled VAE",
             subtitle: "업스케일러·타일 VAE에서 생기는 강한 체커보드 격자 & 고주파 크런치 제거",
             category: .model,
             isBuiltIn: true,

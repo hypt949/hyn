@@ -5,23 +5,42 @@ import Foundation
 public final class ProcessingCoordinator: @unchecked Sendable {
     public let metalContext: MetalContext
     private let fftProcessor: FFTCheckerboardProcessor
+    private let periodicRemover: PeriodicPatternRemover
     private let metalPipeline: MetalArtifactPipeline
     private let restore = NativeRestore()
     private let coreMLRefiner: CoreMLRefiner
 
     private let cacheLock = NSLock()
-    private var lastFFT: (CGImage, CheckerboardSettings, Bool, FFTCheckerboardProcessor.Output)?
+    // A few recent FFT results, keyed by input image identity and settings, so moving an unrelated
+    // slider does not redo the slow frequency-domain stages.
+    private var fftCache: [(CGImage, CheckerboardSettings, Bool, FFTCheckerboardProcessor.Output)] = []
+    private var periodicCache: (CGImage, PeriodicPatternSettings, CGImage, PeriodicPatternReport)?
 
     private func cachedFFT(_ image: CGImage, _ settings: CheckerboardSettings, _ inspect: Bool) throws -> FFTCheckerboardProcessor.Output {
         cacheLock.lock()
-        let cached = lastFFT
+        let hit = fftCache.first { $0.0 === image && $0.1 == settings && ($0.2 || !inspect) }
         cacheLock.unlock()
-        if let c = cached, c.0 === image, c.1 == settings, c.2 || !inspect { return c.3 }
+        if let hit { return hit.3 }
         let output = try fftProcessor.process(image: image, settings: settings, generateInspection: inspect)
         cacheLock.lock()
-        lastFFT = image.width * image.height <= 4_194_304 ? (image, settings, inspect, output) : nil
+        if image.width * image.height <= 4_194_304 {
+            fftCache.insert((image, settings, inspect, output), at: 0)
+            if fftCache.count > 3 { fftCache.removeLast() }
+        }
         cacheLock.unlock()
         return output
+    }
+
+    private func cachedPeriodic(_ image: CGImage, _ settings: PeriodicPatternSettings) throws -> (CGImage, PeriodicPatternReport) {
+        cacheLock.lock()
+        let cached = periodicCache
+        cacheLock.unlock()
+        if let c = cached, c.0 === image, c.1 == settings { return (c.2, c.3) }
+        let out = try periodicRemover.process(image: image, settings: settings)
+        cacheLock.lock()
+        periodicCache = image.width * image.height <= 25_000_000 ? (image, settings, out.image, out.report) : nil
+        cacheLock.unlock()
+        return (out.image, out.report)
     }
 
     public var gpuDeviceName: String { metalContext.deviceName }
@@ -29,6 +48,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
     public init() throws {
         let context = try MetalContext()
         self.metalContext = context
+        self.periodicRemover = PeriodicPatternRemover(context: context)
         self.fftProcessor = FFTCheckerboardProcessor()
         self.metalPipeline = MetalArtifactPipeline(context: context)
         self.coreMLRefiner = CoreMLRefiner()
@@ -52,17 +72,43 @@ public final class ProcessingCoordinator: @unchecked Sendable {
         let totalStart = CFAbsoluteTimeGetCurrent()
         var timings = PipelineTimings()
 
+        // Stage 0: patterns that repeat over the whole image (off unless switched on).
+        let periodicStart = CFAbsoluteTimeGetCurrent()
+        var stage0Image = sourceImage
+        var periodicReport: PeriodicPatternReport?
+        if let periodic = parameters.periodic, periodic.enabled {
+            (stage0Image, periodicReport) = try cachedPeriodic(sourceImage, periodic)
+            timings.periodicMs = (CFAbsoluteTimeGetCurrent() - periodicStart) * 1000.0
+        }
+
+        if let strength = parameters.residualStrength, strength > 0 {
+            let start = CFAbsoluteTimeGetCurrent()
+            stage0Image = try ResidualCleaner.process(stage0Image, strength: strength)
+            timings.residualMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
         // Stage 1: Accelerate vDSP 2D FFT Checkerboard Removal & Spectrum Inspection
         let fftStart = CFAbsoluteTimeGetCurrent()
         let stage1Image: CGImage
-        let fftInspection: FFTInspectionData?
+        var fftInspection: FFTInspectionData?
 
         if parameters.checkerboard.enabled || generateFFTInspection {
-            let fftOut = try cachedFFT(sourceImage, parameters.checkerboard, generateFFTInspection)
+            let fftOut = try cachedFFT(stage0Image, parameters.checkerboard, generateFFTInspection)
             stage1Image = fftOut.image
             fftInspection = generateFFTInspection ? fftOut.inspection : nil
+            // The inspector compares the untouched source with the result of both stages.
+            if generateFFTInspection, stage0Image !== sourceImage, let after = fftInspection {
+                var inspectOnly = parameters.checkerboard
+                inspectOnly.enabled = false
+                let before = try cachedFFT(sourceImage, inspectOnly, true).inspection
+                fftInspection = FFTInspectionData(
+                    beforeSpectrum: before.beforeSpectrum, afterSpectrum: after.afterSpectrum,
+                    detectedPeaks: before.detectedPeaks, peaksAfter: after.peaksAfter,
+                    attenuationDB: after.attenuationDB, severityBefore: before.severityBefore,
+                    severityAfter: after.severityAfter, fftSize: after.fftSize)
+            }
         } else {
-            stage1Image = sourceImage
+            stage1Image = stage0Image
             fftInspection = nil
         }
         timings.checkerboardMs = (CFAbsoluteTimeGetCurrent() - fftStart) * 1000.0
@@ -102,6 +148,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
             outputImage: finalImage,
             diffHeatmapImage: diff,
             fftInspection: fftInspection,
+            periodicReport: periodicReport,
             timings: timings,
             processedWidth: finalImage.width,
             processedHeight: finalImage.height

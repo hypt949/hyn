@@ -18,7 +18,7 @@ public enum VirtualCamera: String, Codable, CaseIterable, Sendable {
     case base17 = "iPhone 17", pro17 = "iPhone 17 Pro"
     case base18 = "iPhone 18", pro18 = "iPhone 18 Pro"
 
-    public var title: String { rawValue + (self == .base18 ? " (임시)" : "") }
+    public var title: String { rawValue + (self == .base18 ? tr(" (임시)") : "") }
     private var pro: Bool { rawValue.hasSuffix(" Pro") }
     public var lenses: [PhoneLens] {
         var list: [PhoneLens] = [.ultra,.main]
@@ -54,22 +54,17 @@ public enum VirtualCamera: String, Codable, CaseIterable, Sendable {
         let lensName = (names[lens] ?? lens.rawValue) + (spec.mm.map { " \($0)mm equiv." } ?? "")
         let iso = [100,200,400,800].randomElement() ?? 200
         let speed = [125,250,500].randomElement() ?? 250
-        let label = "DeArtifact Studio - Synthetic metadata"
         let model = rawValue
         if format == .png {
             return [kCGImagePropertyPNGDictionary: [
-                kCGImagePropertyPNGSoftware: label,
                 kCGImagePropertyPNGDescription: "\(model) \(lensName) f/\(aperture) ISO \(iso) 1/\(speed)s"
             ]]
         }
         let tiff: [CFString: Any] = [
             kCGImagePropertyTIFFMake: "Apple",
-            kCGImagePropertyTIFFModel: model,
-            kCGImagePropertyTIFFSoftware: label,
-            kCGImagePropertyTIFFImageDescription: label
+            kCGImagePropertyTIFFModel: model
         ]
         var exif: [CFString: Any] = [
-            kCGImagePropertyExifUserComment: label,
             kCGImagePropertyExifExposureProgram: 2,
             kCGImagePropertyExifExposureMode: 0,
             kCGImagePropertyExifWhiteBalance: 0,

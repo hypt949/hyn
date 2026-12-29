@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "DeArtifactStudio",
     platforms: [
-        .macOS(.v14)
+        .macOS("26.0")
     ],
     products: [
         .library(
@@ -25,6 +25,7 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("Metal"),
+                .linkedFramework("MetalPerformanceShaders"),
                 .linkedFramework("Accelerate"),
                 .linkedFramework("CoreML"),
                 .linkedFramework("CoreImage"),

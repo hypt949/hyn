@@ -13,13 +13,13 @@ public enum CoreMLRefinerError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .modelNotFound(let path):
-            return "CoreML 모델을 찾을 수 없습니다: \(path)"
+            return tr("CoreML 모델을 찾을 수 없습니다: {0}", "\(path)")
         case .unsupportedModelIO:
-            return "이미지 입출력(Image Feature)을 지원하는 CoreML 모델(.mlpackage/.mlmodelc)만 사용할 수 있습니다."
+            return tr("이미지 입출력(Image Feature)을 지원하는 CoreML 모델(.mlpackage/.mlmodelc)만 사용할 수 있습니다.")
         case .pixelBufferFailed:
-            return "CoreML 입력 버퍼 생성에 실패했습니다."
+            return tr("CoreML 입력 버퍼 생성에 실패했습니다.")
         case .inferenceFailed(let msg):
-            return "CoreML 추론 실패: \(msg)"
+            return tr("CoreML 추론 실패: {0}", "\(msg)")
         }
     }
 }

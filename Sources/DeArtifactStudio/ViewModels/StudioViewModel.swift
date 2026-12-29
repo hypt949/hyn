@@ -94,6 +94,7 @@ public final class StudioViewModel: ObservableObject {
     @Published public var diffHeatmapImage: CGImage?
     @Published public var fftInspection: FFTInspectionData?
     @Published public var timings: PipelineTimings = .init()
+    @Published public var periodicReport: PeriodicPatternReport?
     @Published public var isProcessing: Bool = false
     @Published public var fullResPreview: Bool = false {
         didSet {
@@ -141,7 +142,7 @@ public final class StudioViewModel: ObservableObject {
     @Published public var batchCompletedCount: Int = 0
 
     // MARK: - Engine Status & Alerts
-    @Published public var gpuDeviceName: String = "초기화 중..."
+    @Published public var gpuDeviceName: String = tr("초기화 중...")
     @Published public var statusMessage: String?
     @Published public var errorMessage: String?
 
@@ -162,7 +163,7 @@ public final class StudioViewModel: ObservableObject {
             self.coordinator = coord
             self.gpuDeviceName = coord.gpuDeviceName
         } catch {
-            self.gpuDeviceName = "Metal 초기화 오류"
+            self.gpuDeviceName = tr("Metal 초기화 오류")
             self.errorMessage = error.localizedDescription
         }
     }
@@ -171,7 +172,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func openImagePanel() {
         let panel = NSOpenPanel()
-        panel.title = "AI 이미지 열기"
+        panel.title = tr("AI 이미지 열기")
         panel.allowedContentTypes = [.image, .png, .jpeg, .tiff, .heic]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
@@ -184,7 +185,7 @@ public final class StudioViewModel: ObservableObject {
     public func handleDroppedURLs(_ urls: [URL]) {
         let imageURLs = ImageIOHelper.collectImageURLs(from: urls)
         guard !imageURLs.isEmpty else {
-            errorMessage = "지원하는 이미지 파일(PNG, JPG, HEIC, TIFF, WebP)을 찾지 못했습니다."
+            errorMessage = tr("지원하는 이미지 파일(PNG, JPG, HEIC, TIFF, WebP)을 찾지 못했습니다.")
             return
         }
 
@@ -207,7 +208,7 @@ public final class StudioViewModel: ObservableObject {
             self.zoomScale = 1.0
             self.panOffset = .zero
             self.errorMessage = nil
-            self.statusMessage = "\(url.lastPathComponent) 로드됨 (\(asset.image.width)×\(asset.image.height))"
+            self.statusMessage = tr("{0} 로드됨 ({1}×{2})", "\(url.lastPathComponent)", "\(asset.image.width)", "\(asset.image.height)")
             rebuildPreviewSourceAndRender()
         } catch {
             self.errorMessage = error.localizedDescription
@@ -220,7 +221,7 @@ public final class StudioViewModel: ObservableObject {
         self.zoomScale = 1.0
         self.panOffset = .zero
         self.errorMessage = nil
-        self.statusMessage = "내장 AI 아티팩트 테스트 이미지 로드됨 (768×768)"
+        self.statusMessage = tr("내장 AI 아티팩트 테스트 이미지 로드됨 (768×768)")
         rebuildPreviewSourceAndRender()
     }
 
@@ -269,6 +270,7 @@ public final class StudioViewModel: ObservableObject {
                     self.fftInspection = fft
                 }
                 self.timings = res.timings
+                self.periodicReport = res.periodicReport
                 self.isProcessing = false
             case .failure(let err):
                 self.errorMessage = err.localizedDescription
@@ -283,7 +285,7 @@ public final class StudioViewModel: ObservableObject {
         guard let asset = sourceAsset, let coord = coordinator else { return }
 
         let panel = NSSavePanel()
-        panel.title = "클린 이미지 내보내기 (원본 해상도)"
+        panel.title = tr("클린 이미지 내보내기 (원본 해상도)")
         let stem = asset.url?.deletingPathExtension().lastPathComponent ?? "deartifact_output"
         panel.nameFieldStringValue = "\(stem)\(exportSettings.filenameSuffix).\(exportSettings.format.fileExtension)"
         panel.allowedContentTypes = [UTType(exportSettings.format.utTypeIdentifier) ?? .png]
@@ -295,7 +297,7 @@ public final class StudioViewModel: ObservableObject {
         let edits = bypassAll ? [] : patches
         let settings = exportSettings
         isProcessing = true
-        statusMessage = "원본 해상도(\(asset.image.width)×\(asset.image.height)) 렌더링 및 저장 중..."
+        statusMessage = tr("원본 해상도({0}×{1}) 렌더링 및 저장 중...", "\(asset.image.width)", "\(asset.image.height)")
 
         Task.detached(priority: .userInitiated) {
             do {
@@ -314,7 +316,7 @@ public final class StudioViewModel: ObservableObject {
                 )
                 await MainActor.run {
                     self.isProcessing = false
-                    self.statusMessage = "저장 완료: \(destURL.lastPathComponent) (\(Int(res.timings.totalMs)) ms)"
+                    self.statusMessage = tr("저장 완료: {0} ({1} ms)", "\(destURL.lastPathComponent)", "\(Int(res.timings.totalMs))")
                 }
             } catch {
                 await MainActor.run {
@@ -330,8 +332,11 @@ public final class StudioViewModel: ObservableObject {
     public func applyPreset(_ preset: ArtifactPreset) {
         selectedPresetID = preset.id
         bypassAll = false
+        // The whole-image pattern switch is the user's own choice; presets do not turn it off.
+        let periodic = parameters.periodic
         parameters = preset.parameters
-        statusMessage = "프리셋 적용: \(preset.name)"
+        if parameters.periodic == nil { parameters.periodic = periodic }
+        statusMessage = tr("프리셋 적용: {0}", tr(preset.name))
     }
 
     public func saveCurrentAsCustomPreset() {
@@ -339,7 +344,7 @@ public final class StudioViewModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         let preset = ArtifactPreset(
             name: trimmed,
-            subtitle: newPresetSubtitle.isEmpty ? "사용자 저장 프리셋" : newPresetSubtitle,
+            subtitle: newPresetSubtitle.isEmpty ? tr("사용자 저장 프리셋") : newPresetSubtitle,
             category: .custom,
             isBuiltIn: false,
             parameters: parameters
@@ -349,7 +354,7 @@ public final class StudioViewModel: ObservableObject {
         try? presetStore.saveCustomPresets(customPresets)
         newPresetName = ""
         newPresetSubtitle = ""
-        statusMessage = "커스텀 프리셋 저장됨: \(preset.name)"
+        statusMessage = tr("커스텀 프리셋 저장됨: {0}", "\(preset.name)")
     }
 
     public func deleteCustomPreset(_ preset: ArtifactPreset) {
@@ -373,7 +378,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func pickCoreMLModel() {
         let panel = NSOpenPanel()
-        panel.title = "CoreML 디노이즈/복원 모델 선택 (.mlpackage / .mlmodelc)"
+        panel.title = tr("CoreML 디노이즈/복원 모델 선택 (.mlpackage / .mlmodelc)")
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
@@ -383,9 +388,9 @@ public final class StudioViewModel: ObservableObject {
             if ext == "mlpackage" || ext == "mlmodelc" || ext == "mlmodel" {
                 parameters.coreML.modelPath = url.path
                 parameters.coreML.enabled = true
-                statusMessage = "CoreML 모델 연결됨: \(url.lastPathComponent)"
+                statusMessage = tr("CoreML 모델 연결됨: {0}", "\(url.lastPathComponent)")
             } else {
-                errorMessage = ".mlpackage 또는 .mlmodelc CoreML 모델을 선택해 주세요."
+                errorMessage = tr(".mlpackage 또는 .mlmodelc CoreML 모델을 선택해 주세요.")
             }
         }
     }
@@ -394,7 +399,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func addFilesToBatchPanel() {
         let panel = NSOpenPanel()
-        panel.title = "배치 처리할 이미지 또는 폴더 선택"
+        panel.title = tr("배치 처리할 이미지 또는 폴더 선택")
         panel.allowedContentTypes = [.image, .png, .jpeg, .tiff, .heic]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
@@ -416,7 +421,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func chooseBatchOutputFolder() {
         let panel = NSOpenPanel()
-        panel.title = "배치 출력 폴더 선택"
+        panel.title = tr("배치 출력 폴더 선택")
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
@@ -439,14 +444,14 @@ public final class StudioViewModel: ObservableObject {
     public func startBatchProcessing() {
         guard !isBatchRunning, !batchItems.isEmpty, let coord = coordinator else { return }
         guard let outputDir = batchOutputDirectory else {
-            errorMessage = "출력 폴더를 먼저 선택해 주세요."
+            errorMessage = tr("출력 폴더를 먼저 선택해 주세요.")
             return
         }
 
         do {
             try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
         } catch {
-            errorMessage = "출력 폴더 생성 실패: \(error.localizedDescription)"
+            errorMessage = tr("출력 폴더 생성 실패: {0}", "\(error.localizedDescription)")
             return
         }
 
@@ -496,8 +501,8 @@ public final class StudioViewModel: ObservableObject {
             }
 
             self.isBatchRunning = false
-            let outcome = Task.isCancelled ? "중단" : "완료"
-            self.statusMessage = "배치 처리 \(outcome) (\(self.batchCompletedCount)/\(self.batchItems.count))"
+            let outcome = Task.isCancelled ? tr("중단") : tr("완료")
+            self.statusMessage = tr("배치 처리 {0} ({1}/{2})", "\(outcome)", "\(self.batchCompletedCount)", "\(self.batchItems.count)")
         }
     }
 
@@ -505,7 +510,7 @@ public final class StudioViewModel: ObservableObject {
         // The file in flight cannot be interrupted. The batch task unlocks the
         // queue when it finishes, so item indices stay valid until then.
         batchTask?.cancel()
-        statusMessage = "중단 중... 처리 중인 파일을 마치면 멈춥니다."
+        statusMessage = tr("중단 중... 처리 중인 파일을 마치면 멈춥니다.")
     }
 
     public func revealBatchOutputInFinder() {

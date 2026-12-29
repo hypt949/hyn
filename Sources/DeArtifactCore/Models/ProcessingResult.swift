@@ -64,6 +64,8 @@ public struct FFTInspectionData: @unchecked Sendable {
 
 /// Per-stage execution timings in milliseconds for live performance telemetry.
 public struct PipelineTimings: Equatable, Sendable {
+    public var residualMs: Double = 0
+    public var periodicMs: Double = 0
     public var checkerboardMs: Double = 0
     public var vaeMs: Double = 0
     public var aiGrainMs: Double = 0
@@ -93,6 +95,8 @@ public struct ProcessingResult: @unchecked Sendable {
     public let outputImage: CGImage
     public let diffHeatmapImage: CGImage?
     public let fftInspection: FFTInspectionData?
+    /// What the whole-image pattern stage found (nil when it is off).
+    public let periodicReport: PeriodicPatternReport?
     public let timings: PipelineTimings
     public let processedWidth: Int
     public let processedHeight: Int
@@ -101,6 +105,7 @@ public struct ProcessingResult: @unchecked Sendable {
         outputImage: CGImage,
         diffHeatmapImage: CGImage?,
         fftInspection: FFTInspectionData?,
+        periodicReport: PeriodicPatternReport? = nil,
         timings: PipelineTimings,
         processedWidth: Int,
         processedHeight: Int
@@ -108,6 +113,7 @@ public struct ProcessingResult: @unchecked Sendable {
         self.outputImage = outputImage
         self.diffHeatmapImage = diffHeatmapImage
         self.fftInspection = fftInspection
+        self.periodicReport = periodicReport
         self.timings = timings
         self.processedWidth = processedWidth
         self.processedHeight = processedHeight

@@ -14,19 +14,19 @@ public enum MetalEngineError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .metalNotSupported:
-            return "이 Mac에서 Metal GPU를 초기화할 수 없습니다."
+            return tr("이 Mac에서 Metal GPU를 초기화할 수 없습니다.")
         case .commandQueueFailed:
-            return "Metal 커맨드 큐 생성에 실패했습니다."
+            return tr("Metal 커맨드 큐 생성에 실패했습니다.")
         case .shaderSourceNotFound:
-            return "Metal 셰이더(ArtifactKernels.metal)를 번들에서 찾을 수 없습니다."
+            return tr("Metal 셰이더(ArtifactKernels.metal)를 번들에서 찾을 수 없습니다.")
         case .shaderCompilationFailed(let msg):
-            return "Metal 셰이더 컴파일 오류: \(msg)"
+            return tr("Metal 셰이더 컴파일 오류: {0}", "\(msg)")
         case .pipelineCreationFailed(let name):
-            return "Metal 컴퓨트 파이프라인 생성 실패: \(name)"
+            return tr("Metal 컴퓨트 파이프라인 생성 실패: {0}", "\(name)")
         case .textureCreationFailed:
-            return "Metal 텍스처 할당에 실패했습니다."
+            return tr("Metal 텍스처 할당에 실패했습니다.")
         case .imageConversionFailed:
-            return "이미지 버퍼 변환에 실패했습니다."
+            return tr("이미지 버퍼 변환에 실패했습니다.")
         }
     }
 }
@@ -56,6 +56,8 @@ public final class MetalContext: @unchecked Sendable {
     let localRetouch: MTLComputePipelineState
     let photoRepair: MTLComputePipelineState
     public let diffMap: MTLComputePipelineState
+    let periodicDemod: MTLComputePipelineState
+    let periodicSynth: MTLComputePipelineState
 
     public var deviceName: String { device.name }
 
@@ -97,6 +99,8 @@ public final class MetalContext: @unchecked Sendable {
         self.localRetouch = try makePipeline("localRetouch")
         self.photoRepair = try makePipeline("photoRepair")
         self.diffMap = try makePipeline("computeDiffMap")
+        self.periodicDemod = try makePipeline("periodicDemod")
+        self.periodicSynth = try makePipeline("periodicSynth")
     }
 
     private static func loadLibrary(device: MTLDevice) throws -> MTLLibrary {

@@ -10,6 +10,12 @@ public struct ControlSidebarView: View {
     @State private var expandGrainExpert = false
     @State private var expandHFExpert = false
     @State private var expandCoreML = false
+    @State private var tab: InspectorTab = .artifacts
+
+    enum InspectorTab: String, CaseIterable, Identifiable {
+        case artifacts = "아티팩트", photo = "사진", output = "출력"
+        var id: String { rawValue }
+    }
     @State private var lensDeviceID = LensDevice.generic.id
     @State private var lensCamera = LensCamera.main
     @State private var customLensDevices = LensDeviceStore().load()
@@ -24,21 +30,21 @@ public struct ControlSidebarView: View {
         let lip = Binding<LipSettings>(
             get: { portrait.wrappedValue.lips ?? LipSettings() },
             set: { portrait.wrappedValue.lips = $0 })
-        return DisclosureGroup("입술") {
-            Toggle("입술 보정", isOn: Binding(
+        return DisclosureGroup(tr("입술")) {
+            Toggle(tr("입술 보정"), isOn: Binding(
                 get: { portrait.wrappedValue.lips != nil },
                 set: { portrait.wrappedValue.lips = $0 ? LipSettings() : nil }))
             if portrait.wrappedValue.lips != nil {
-                SliderRow("전체 강도", value: lip.strength, defaultValue: 0.7)
-                SliderRow("형태 비대칭", value: lip.shape, defaultValue: 0)
-                SliderRow("광택 완화", value: lip.gloss, defaultValue: 0.25)
-                SliderRow("입술 주름", value: lip.folds, defaultValue: 0.4)
-                SliderRow("채도 감소", value: lip.saturation, defaultValue: 0.15)
-                SliderRow("경계 부드럽게", value: lip.boundary, defaultValue: 0.25)
-                SliderRow("사진 전체 입자", value: lip.grain, defaultValue: 0)
+                SliderRow(tr("전체 강도"), value: lip.strength, defaultValue: 0.7)
+                SliderRow(tr("형태 비대칭"), value: lip.shape, defaultValue: 0)
+                SliderRow(tr("광택 완화"), value: lip.gloss, defaultValue: 0.25)
+                SliderRow(tr("입술 주름"), value: lip.folds, defaultValue: 0.4)
+                SliderRow(tr("채도 감소"), value: lip.saturation, defaultValue: 0.15)
+                SliderRow(tr("경계 부드럽게"), value: lip.boundary, defaultValue: 0.25)
+                SliderRow(tr("사진 전체 입자"), value: lip.grain, defaultValue: 0)
             }
-            Text("입술 감지 시 적용됩니다. 옆얼굴과 가려진 입은 결과를 확인하세요.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(tr("입술 감지 시 적용됩니다. 옆얼굴과 가려진 입은 결과를 확인하세요."))
+                .font(Theme.Font.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -47,24 +53,21 @@ public struct ControlSidebarView: View {
             get: { viewModel.parameters.portrait ?? PortraitSettings() },
             set: { viewModel.parameters.portrait = $0 }
         )
-        return VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { viewModel.parameters.portrait?.enabled == true },
-                                 set: { p.wrappedValue.enabled = $0 })) {
-                Label("피부 · 입술 · 머리카락", systemImage: "person.crop.square").font(.headline)
-            }.toggleStyle(.switch)
-            if p.wrappedValue.enabled && viewModel.parameters.portrait != nil {
-                Toggle("감지된 얼굴과 주변만", isOn: p.faceOnly)
-                Text(p.wrappedValue.faceOnly ? "얼굴을 찾지 못하면 이 단계는 건너뜁니다." : "화면 전체에 적용해 배경 무늬도 바뀔 수 있습니다.")
-                    .font(.caption).foregroundStyle(.secondary)
-                SliderRow("투명 피부 · 혈색", value: Binding(
+        return SectionCard(title: tr("피부와 머리카락"), icon: "person.crop.square", accent: .pink,
+                           isOn: Binding(get: { viewModel.parameters.portrait?.enabled == true },
+                                         set: { p.wrappedValue.enabled = $0 })) {
+            if viewModel.parameters.portrait != nil {
+                Toggle(tr("감지된 얼굴과 주변만"), isOn: p.faceOnly)
+                Hint(p.wrappedValue.faceOnly ? tr("얼굴을 찾지 못하면 이 단계는 건너뜁니다.") : tr("화면 전체에 적용해 배경 무늬도 바뀔 수 있습니다."))
+                SliderRow(tr("투명 피부 · 혈색"), value: Binding(
                     get: { p.wrappedValue.clearSkin ?? 0 },
                     set: { p.wrappedValue.clearSkin = $0 }), defaultValue: 0)
-                SliderRow("피부 결 복원 · 모공 합성", value: p.pores, defaultValue: 0.46)
-                SliderRow("모공 크기", value: p.scale, defaultValue: 0.4)
+                SliderRow(tr("피부 결 복원 · 모공 합성"), value: p.pores, defaultValue: 0.46)
+                SliderRow(tr("모공 크기"), value: p.scale, defaultValue: 0.4)
                 lipControls(p)
-                SliderRow("머리카락 연결 · 가닥 강조", value: p.hair, defaultValue: 0.55)
+                SliderRow(tr("머리카락 연결 · 가닥 강조"), value: p.hair, defaultValue: 0.55)
             }
-        }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private var customLens: CustomLensDevice? {
@@ -77,7 +80,7 @@ public struct ControlSidebarView: View {
 
     @ViewBuilder
     private func lensDevicePicker(_ l: Binding<LensSettings>) -> some View {
-        Picker("기종", selection: Binding(get: { lensDeviceID }, set: { id in
+        Picker(tr("기종"), selection: Binding(get: { lensDeviceID }, set: { id in
             lensDeviceID = id
             if let custom = customLens {
                 l.wrappedValue = custom.settings
@@ -86,7 +89,7 @@ public struct ControlSidebarView: View {
             if !lensDevice.cameras.contains(lensCamera) { lensCamera = .main }
             l.wrappedValue = lensDevice.settings(for: lensCamera)
         })) {
-            Text(LensDevice.generic.id).tag(LensDevice.generic.id)
+            Text(tr(LensDevice.generic.id)).tag(LensDevice.generic.id)
             ForEach(LensDevice.phones) { Text($0.id).tag($0.id) }
             ForEach(customLensDevices) { Text("★ " + $0.name).tag("custom:" + $0.name) }
         }
@@ -94,7 +97,7 @@ public struct ControlSidebarView: View {
             // Buttons rather than a segmented picker so re-tapping restores the values.
             HStack {
                 ForEach(lensDevice.cameras, id: \.self) { camera in
-                    Button(camera.rawValue) {
+                    Button(tr(camera.rawValue)) {
                         lensCamera = camera
                         l.wrappedValue = lensDevice.settings(for: camera)
                     }
@@ -105,20 +108,20 @@ public struct ControlSidebarView: View {
             }.controlSize(.small)
         }
         if l.wrappedValue != (customLens?.settings ?? lensDevice.settings(for: lensCamera)) {
-            Text("선택한 기종 값에서 직접 조절한 상태입니다.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(tr("선택한 기종 값에서 직접 조절한 상태입니다."))
+                .font(Theme.Font.caption).foregroundStyle(.secondary)
         }
         if lensDevice != .generic && customLens == nil {
-            Text("기종 값은 실측이 아닌 추정값입니다.")
-                .font(.caption).foregroundStyle(.secondary)
+            Text(tr("기종 값은 실측이 아닌 추정값입니다."))
+                .font(Theme.Font.caption).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder
     private func lensDeviceSaver(_ lens: LensSettings) -> some View {
         HStack {
-            TextField("내 기종 이름", text: $newLensName)
-            Button("저장") {
+            TextField(tr("내 기종 이름"), text: $newLensName)
+            Button(tr("저장")) {
                 let name = newLensName.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let list = try? lensStore.save(name: name, settings: lens) else { return }
                 customLensDevices = list
@@ -128,7 +131,7 @@ public struct ControlSidebarView: View {
             .disabled(newLensName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }.controlSize(.small)
         if let custom = customLens {
-            Button("‘\(custom.name)’ 삭제", role: .destructive) {
+            Button(tr("‘{0}’ 삭제", "\(custom.name)"), role: .destructive) {
                 guard let list = try? lensStore.delete(name: custom.name) else { return }
                 customLensDevices = list
                 lensDeviceID = LensDevice.generic.id
@@ -141,20 +144,18 @@ public struct ControlSidebarView: View {
             get: { viewModel.parameters.lens ?? LensSettings() },
             set: { viewModel.parameters.lens = $0 }
         )
-        return VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: Binding(get: { viewModel.parameters.lens?.enabled == true },
-                                 set: { l.wrappedValue.enabled = $0 })) {
-                Label("렌즈 시뮬레이션", systemImage: "camera.aperture").font(.headline)
-            }.toggleStyle(.switch)
-            if viewModel.parameters.lens?.enabled == true {
+        return SectionCard(title: tr("렌즈 시뮬레이션"), icon: "camera.aperture", accent: .teal,
+                           isOn: Binding(get: { viewModel.parameters.lens?.enabled == true },
+                                         set: { l.wrappedValue.enabled = $0 })) {
+            do {
                 lensDevicePicker(l)
-                SliderRow("왜곡  − 핀쿠션 / + 배럴", value: l.distortion, in: -1...1, defaultValue: 0.08)
-                SliderRow("주변부 광량 저하", value: l.falloff, defaultValue: 0.23)
-                SliderRow("색수차", value: l.aberration, defaultValue: 0.12)
-                SliderRow("주변부 흐림", value: l.softness, defaultValue: 0.22)
+                SliderRow(tr("왜곡  − 핀쿠션 / + 배럴"), value: l.distortion, in: -1...1, defaultValue: 0.08)
+                SliderRow(tr("주변부 광량 저하"), value: l.falloff, defaultValue: 0.23)
+                SliderRow(tr("색수차"), value: l.aberration, defaultValue: 0.12)
+                SliderRow(tr("주변부 흐림"), value: l.softness, defaultValue: 0.22)
                 lensDeviceSaver(l.wrappedValue)
             }
-        }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+        }
     }
 
     private var photoCard: some View {
@@ -166,21 +167,15 @@ public struct ControlSidebarView: View {
             get: { viewModel.parameters.photo?.enabled == true },
             set: { photo.wrappedValue.enabled = $0 }
         )
-        return VStack(alignment: .leading, spacing: 10) {
-            Toggle(isOn: enabled) {
-                Label("자연스러운 사진", systemImage: "camera.filters").font(.headline)
-            }.toggleStyle(.switch)
-            if enabled.wrappedValue {
-                SliderRow("작은 네모·점 제거", value: photo.spots, defaultValue: 0.65)
-                SliderRow("그라데이션 띠 완화", value: photo.bands, defaultValue: 0.45)
-                SliderRow("색 얼룩 완화", value: photo.blotches, defaultValue: 0.55)
-                SliderRow("미세 입자 추가", value: photo.grain, defaultValue: 0)
-                Text("피부나 하늘이 너무 매끈할 때만 입자를 조금 추가하세요.")
-                    .font(.caption).foregroundStyle(.secondary)
+        return SectionCard(title: tr("자연스러운 사진"), icon: "camera.filters", accent: .green, isOn: enabled) {
+            do {
+                SliderRow(tr("작은 네모·점 제거"), value: photo.spots, defaultValue: 0.65)
+                SliderRow(tr("그라데이션 띠 완화"), value: photo.bands, defaultValue: 0.45)
+                SliderRow(tr("색 얼룩 완화"), value: photo.blotches, defaultValue: 0.55)
+                SliderRow(tr("미세 입자 추가"), value: photo.grain, defaultValue: 0)
+                Hint(tr("피부나 하늘이 너무 매끈할 때만 입자를 조금 추가하세요."))
             }
         }
-        .padding(12)
-        .background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
     }
 
     public var body: some View {
@@ -189,36 +184,45 @@ public struct ControlSidebarView: View {
             presetSection
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
-                .background(Color(red: 0.12, green: 0.125, blue: 0.15))
 
-            Divider().opacity(0.15)
+            GlassTabs(items: InspectorTab.allCases, selection: $tab) { tr($0.rawValue) }
+                .padding(.horizontal, 14)
+            .padding(.bottom, 8)
 
-            ScrollView {
-                VStack(spacing: 12) {
-                    DisclosureGroup("내보내기 · " + viewModel.exportSettings.metadataMode.rawValue) {
-                        Picker("포맷", selection: $viewModel.exportSettings.format) {
+            Divider()
+
+            Form {
+                Group {
+                    if tab == .output {
+                    SectionCard(title: tr("내보내기"), subtitle: tr("메타데이터") + " · " + tr(viewModel.exportSettings.metadataMode.rawValue),
+                                icon: "square.and.arrow.up") {
+                        Picker(tr("포맷"), selection: $viewModel.exportSettings.format) {
                             ForEach(ExportFormat.allCases) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
                         MetadataPicker(settings: $viewModel.exportSettings)
-                    }.padding(10)
+                    }
                     if NativeRestore.installed {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Toggle("Real-ESRGAN · 원본 크기 복원", isOn: Binding(
-                                get: { viewModel.parameters.restoration != nil },
-                                set: { viewModel.parameters.restoration = $0 ? 0.60 : nil }
-                            )).toggleStyle(.switch).controlSize(.small)
-                            if viewModel.parameters.restoration != nil {
-                                SliderRow("복원 강도", value: Binding(
+                        SectionCard(title: "Real-ESRGAN", subtitle: tr("Real-ESRGAN · 원본 크기 복원"),
+                                    icon: "sparkle.magnifyingglass", accent: .yellow,
+                                    isOn: Binding(
+                                        get: { viewModel.parameters.restoration != nil },
+                                        set: { viewModel.parameters.restoration = $0 ? 0.60 : nil })) {
+                                SliderRow(tr("복원 강도"), value: Binding(
                                     get: { viewModel.parameters.restoration ?? 0 },
                                     set: { viewModel.parameters.restoration = $0 }
                                 ), defaultValue: 0.60)
-                            }
-                        }.padding(10)
+                        }
                     }
+                    }
+                    if tab == .photo {
                     ScenePanel(vm: viewModel)
                     portraitCard
                     lensCard
                     photoCard
+                    }
+                    if tab == .artifacts {
+                    residualCard
+                    periodicCard
 
                     // Stage 1: Checkerboard Artifacts
                     checkerboardCard
@@ -234,49 +238,45 @@ public struct ControlSidebarView: View {
 
                     // Stage 5 (Optional): CoreML Neural Refiner
                     coreMLCard
+                    }
                 }
-                .padding(14)
             }
+            .formStyle(.grouped)
 
-            Divider().opacity(0.15)
+            Divider()
 
             // Footer Actions
             HStack(spacing: 10) {
                 Button {
                     viewModel.resetParameters()
                 } label: {
-                    Label("초기화", systemImage: "arrow.counterclockwise")
+                    Label(tr("초기화"), systemImage: "arrow.counterclockwise")
                         .font(.system(size: 11.5, weight: .medium))
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.glass)
 
                 Toggle(isOn: $viewModel.bypassAll) {
-                    Text("전체 바이패스")
+                    Text(tr("전체 바이패스"))
                         .font(.system(size: 11.5, weight: .medium))
                 }
                 .toggleStyle(.button)
-                .controlSize(.small)
-                .tint(.orange)
+                .buttonStyle(.glass)
 
                 Spacer()
 
                 Button {
                     viewModel.exportCurrentImagePanel()
                 } label: {
-                    Label("내보내기", systemImage: "square.and.arrow.up")
+                    Label(tr("내보내기"), systemImage: "square.and.arrow.up")
                         .font(.system(size: 12, weight: .semibold))
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.cyan)
-                .controlSize(.regular)
+                .buttonStyle(.glassProminent)
                 .disabled(viewModel.sourceAsset == nil || viewModel.isProcessing)
             }
+            .controlSize(.large)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(Color(red: 0.12, green: 0.125, blue: 0.15))
         }
-        .background(Color(red: 0.10, green: 0.105, blue: 0.125))
         .sheet(isPresented: $viewModel.showSavePresetAlert) {
             savePresetSheet
         }
@@ -287,9 +287,9 @@ public struct ControlSidebarView: View {
     private var presetSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("모델 / 목적별 프리셋", systemImage: "slider.horizontal.below.square.filled.and.square")
+                Label(tr("모델 / 목적별 프리셋"), systemImage: "slider.horizontal.below.square.filled.and.square")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                 Spacer()
                 Button {
                     viewModel.showSavePresetAlert = true
@@ -298,36 +298,36 @@ public struct ControlSidebarView: View {
                         .font(.system(size: 13))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.cyan)
-                .help("현재 설정을 사용자 프리셋으로 저장")
+                .foregroundStyle(Theme.accent)
+                .help(tr("현재 설정을 사용자 프리셋으로 저장"))
             }
 
             Menu {
-                Section("생성 모델별") {
+                Section(tr("생성 모델별")) {
                     ForEach(viewModel.builtInPresets.filter { $0.category == .model }) { preset in
                         Button {
                             viewModel.applyPreset(preset)
                         } label: {
-                            Text(preset.name)
+                            Text(tr(preset.name))
                         }
                     }
                 }
-                Section("목적별") {
+                Section(tr("목적별")) {
                     ForEach(viewModel.builtInPresets.filter { $0.category == .workflow }) { preset in
                         Button {
                             viewModel.applyPreset(preset)
                         } label: {
-                            Text(preset.name)
+                            Text(tr(preset.name))
                         }
                     }
                 }
                 if !viewModel.customPresets.isEmpty {
-                    Section("사용자 프리셋") {
+                    Section(tr("사용자 프리셋")) {
                         ForEach(viewModel.customPresets) { preset in
                             Button {
                                 viewModel.applyPreset(preset)
                             } label: {
-                                Text(preset.name)
+                                Text(tr(preset.name))
                             }
                         }
                     }
@@ -335,10 +335,10 @@ public struct ControlSidebarView: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(selectedPreset?.name ?? "사용자 맞춤 설정")
+                        Text(selectedPreset.map { tr($0.name) } ?? tr("사용자 맞춤 설정"))
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Text(selectedPreset?.subtitle ?? "슬라이더가 수동 조정되었습니다")
+                            .foregroundStyle(.primary)
+                        Text(selectedPreset.map { tr($0.subtitle) } ?? tr("슬라이더가 수동 조정되었습니다"))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -350,8 +350,7 @@ public struct ControlSidebarView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .menuStyle(.borderlessButton)
 
@@ -361,7 +360,7 @@ public struct ControlSidebarView: View {
                     Button(role: .destructive) {
                         viewModel.deleteCustomPreset(selected)
                     } label: {
-                        Label("이 커스텀 프리셋 삭제", systemImage: "trash")
+                        Label(tr("이 커스텀 프리셋 삭제"), systemImage: "trash")
                             .font(.system(size: 10.5))
                     }
                     .buttonStyle(.plain)
@@ -378,34 +377,84 @@ public struct ControlSidebarView: View {
 
     // MARK: - Stage 1 Card: Checkerboard Artifacts
 
+    // MARK: - Whole-Image Repeating Pattern Removal
+
+    private var residualCard: some View {
+        let enabled = Binding<Bool>(
+            get: { viewModel.parameters.residualStrength != nil },
+            set: { viewModel.parameters.residualStrength = $0 ? 1 : nil }
+        )
+        let strength = Binding<Float>(
+            get: { viewModel.parameters.residualStrength ?? 1 },
+            set: { viewModel.parameters.residualStrength = $0 }
+        )
+        return stageCard(
+            title: tr("미세 잔차 제거"),
+            subtitle: tr("여러 영역에서 공통으로 나타나는 미세 잔차 완화"),
+            icon: "waveform.path", accent: .teal,
+            timingMs: viewModel.timings.residualMs, isEnabled: enabled
+        ) {
+            SliderRow(tr("제거 강도"), value: strength, in: 0...1, defaultValue: 1)
+        }
+    }
+
+    private var periodicCard: some View {
+        let settings = Binding<PeriodicPatternSettings>(
+            get: { viewModel.parameters.periodic ?? PeriodicPatternSettings(enabled: false) },
+            set: { viewModel.parameters.periodic = $0 }
+        )
+        let report = viewModel.periodicReport
+        return stageCard(
+            title: tr("반복 패턴 제거"),
+            subtitle: tr("사진마다 반복 주기와 방향을 자동 감지해 완화"),
+            icon: "square.grid.3x3.square",
+            accent: .indigo,
+            timingMs: viewModel.timings.periodicMs,
+            isEnabled: settings.enabled
+        ) {
+            SliderRow(tr("제거 강도"), value: settings.strength, in: 0...1, defaultValue: 1.0)
+            SliderRow(tr("감지 민감도"), value: settings.sensitivity, in: 0...1, defaultValue: 0.5)
+            Toggle(tr("색 패턴도 제거"), isOn: settings.includeChroma)
+            if let report {
+                if report.peaks.isEmpty {
+                    Hint(tr("반복 패턴을 찾지 못했습니다."))
+                } else {
+                    let periods = report.peaks.prefix(4).map { String(format: "%.1f px (%.0f°)", $0.period, atan2($0.fy, $0.fx) * 180 / .pi) }.joined(separator: ", ")
+                    Hint(tr("패턴 {0}개 감지 · 주기 {1}", "\(report.peaks.count)", periods))
+                }
+            }
+            Hint(tr("여러 영역에서 반복되는 무늬를 줄입니다. 직물의 결까지 약해지면 감지 민감도를 낮추세요."))
+        }
+    }
+
     private var checkerboardCard: some View {
         stageCard(
-            title: "Checkerboard 제거",
-            subtitle: "2D FFT 적응형 노치 · 업샘플링 격자 제거",
+            title: tr("Checkerboard 제거"),
+            subtitle: tr("2D FFT 적응형 노치 · 업샘플링 격자 제거"),
             icon: "grid",
             accent: .purple,
             timingMs: viewModel.timings.checkerboardMs,
             isEnabled: $viewModel.parameters.checkerboard.enabled
         ) {
             SliderRow(
-                "제거 강도 (Notch Strength)",
+                tr("제거 강도 (Notch Strength)"),
                 value: $viewModel.parameters.checkerboard.strength,
                 in: 0...1,
                 defaultValue: 0.72,
                 accentColor: .purple
             )
             SliderRow(
-                "피크 감지 민감도",
+                tr("피크 감지 민감도"),
                 value: $viewModel.parameters.checkerboard.sensitivity,
                 in: 0...1,
                 defaultValue: 0.55,
                 accentColor: .purple
             )
 
-            DisclosureGroup("세부 설정", isExpanded: $expandCheckerboardExpert) {
+            DisclosureGroup(tr("세부 설정"), isExpanded: $expandCheckerboardExpert) {
                 VStack(spacing: 8) {
                     SliderRow(
-                        "노치 반경 (Sigma)",
+                        tr("노치 반경 (Sigma)"),
                         value: $viewModel.parameters.checkerboard.notchRadius,
                         in: 1.0...5.5,
                         defaultValue: 2.4,
@@ -413,13 +462,13 @@ public struct ControlSidebarView: View {
                         accentColor: .purple
                     )
                     SliderRow(
-                        "저주파 원본 구조 보호",
+                        tr("저주파 원본 구조 보호"),
                         value: $viewModel.parameters.checkerboard.lowFreqProtection,
                         in: 0.08...0.32,
                         defaultValue: 0.14,
                         accentColor: .purple
                     )
-                    Toggle("크로마(Cb/Cr) 컬러 체커보드 포함", isOn: $viewModel.parameters.checkerboard.includeChroma)
+                    Toggle(tr("크로마(Cb/Cr) 컬러 체커보드 포함"), isOn: $viewModel.parameters.checkerboard.includeChroma)
                         .font(.system(size: 11))
                         .toggleStyle(.checkbox)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -435,52 +484,52 @@ public struct ControlSidebarView: View {
 
     private var vaeCard: some View {
         stageCard(
-            title: "VAE 아티팩트 제거",
-            subtitle: "8×8 잠재블록 · 색번짐 프린징 · 미세 뭉개짐",
+            title: tr("VAE 아티팩트 제거"),
+            subtitle: tr("8×8 잠재블록 · 색번짐 프린징 · 미세 뭉개짐"),
             icon: "square.grid.3x3",
-            accent: .cyan,
+            accent: Theme.accent,
             timingMs: viewModel.timings.vaeMs,
             isEnabled: $viewModel.parameters.vae.enabled
         ) {
             SliderRow(
-                "전체 VAE 보정 강도",
+                tr("전체 VAE 보정 강도"),
                 value: $viewModel.parameters.vae.strength,
                 in: 0...1,
                 defaultValue: 0.60,
-                accentColor: .cyan
+                accentColor: Theme.accent
             )
             SliderRow(
-                "8×8 잠재 격자 디블로킹",
+                tr("8×8 잠재 격자 디블로킹"),
                 value: $viewModel.parameters.vae.deblock8x8,
                 in: 0...1,
                 defaultValue: 0.65,
-                accentColor: .cyan
+                accentColor: Theme.accent
             )
             SliderRow(
-                "윤곽 색수차 / 프린징 억제",
+                tr("윤곽 색수차 / 프린징 억제"),
                 value: $viewModel.parameters.vae.chromaFringe,
                 in: 0...1,
                 defaultValue: 0.70,
-                accentColor: .cyan
+                accentColor: Theme.accent
             )
 
-            DisclosureGroup("세부 설정", isExpanded: $expandVAEExpert) {
+            DisclosureGroup(tr("세부 설정"), isExpanded: $expandVAEExpert) {
                 VStack(spacing: 8) {
                     SliderRow(
-                        "VAE 미세 웜(Squiggle) 정돈",
+                        tr("VAE 미세 웜(Squiggle) 정돈"),
                         value: $viewModel.parameters.vae.microSquiggle,
                         in: 0...1,
                         defaultValue: 0.45,
-                        accentColor: .cyan
+                        accentColor: Theme.accent
                     )
-                    Toggle("8×8 격자 위치 자동 감지", isOn: Binding(
+                    Toggle(tr("8×8 격자 위치 자동 감지"), isOn: Binding(
                         get: { viewModel.parameters.vae.automaticGrid ?? false },
                         set: { viewModel.parameters.vae.automaticGrid = $0 }
                     ))
-                    .help("감지가 불확실한 축은 아래 수동 값을 사용합니다.")
+                    .help(tr("감지가 불확실한 축은 아래 수동 값을 사용합니다."))
                     HStack(spacing: 12) {
                         Stepper(
-                            "격자 위상 X: \(viewModel.parameters.vae.gridPhaseX)",
+                            tr("격자 위상 X: {0}", "\(viewModel.parameters.vae.gridPhaseX)"),
                             value: $viewModel.parameters.vae.gridPhaseX,
                             in: 0...7
                         )
@@ -495,7 +544,7 @@ public struct ControlSidebarView: View {
                         .font(.system(size: 10.5, design: .monospaced))
                         .controlSize(.small)
                     }
-                    .help("크롭된 AI 이미지에서 8×8 VAE 격자 경계가 밀렸을 때 오프셋을 맞춥니다.")
+                    .help(tr("크롭된 AI 이미지에서 8×8 VAE 격자 경계가 밀렸을 때 오프셋을 맞춥니다."))
                 }
                 .padding(.top, 6)
             }
@@ -508,39 +557,39 @@ public struct ControlSidebarView: View {
 
     private var aiGrainCard: some View {
         stageCard(
-            title: "AI Grain 제거",
-            subtitle: "크로마 색얼룩 제거 · GPU 패치 NLM 디노이즈",
+            title: tr("AI Grain 제거"),
+            subtitle: tr("크로마 색얼룩 제거 · GPU 패치 NLM 디노이즈"),
             icon: "aqi.medium",
             accent: .green,
             timingMs: viewModel.timings.aiGrainMs,
             isEnabled: $viewModel.parameters.aiGrain.enabled
         ) {
             SliderRow(
-                "AI 그레인 제거 강도",
+                tr("AI 그레인 제거 강도"),
                 value: $viewModel.parameters.aiGrain.strength,
                 in: 0...1,
                 defaultValue: 0.55,
                 accentColor: .green
             )
             SliderRow(
-                "컬러 스페클(Chroma) 억제",
+                tr("컬러 스페클(Chroma) 억제"),
                 value: $viewModel.parameters.aiGrain.chromaDenoise,
                 in: 0...1,
                 defaultValue: 0.80,
                 accentColor: .green
             )
             SliderRow(
-                "휘도(Luma) 모래 질감 제거",
+                tr("휘도(Luma) 모래 질감 제거"),
                 value: $viewModel.parameters.aiGrain.lumaDenoise,
                 in: 0...1,
                 defaultValue: 0.50,
                 accentColor: .green
             )
 
-            DisclosureGroup("세부 설정", isExpanded: $expandGrainExpert) {
+            DisclosureGroup(tr("세부 설정"), isExpanded: $expandGrainExpert) {
                 VStack(spacing: 8) {
                     SliderRow(
-                        "암부(Shadow) 노이즈 집중 부스트",
+                        tr("암부(Shadow) 노이즈 집중 부스트"),
                         value: $viewModel.parameters.aiGrain.shadowBoost,
                         in: 0...1.5,
                         defaultValue: 0.65,
@@ -548,7 +597,7 @@ public struct ControlSidebarView: View {
                         accentColor: .green
                     )
                     SliderRow(
-                        "자연 질감(피부/직물) 보존",
+                        tr("자연 질감(피부/직물) 보존"),
                         value: $viewModel.parameters.aiGrain.textureRetention,
                         in: 0...0.5,
                         defaultValue: 0.18,
@@ -566,46 +615,46 @@ public struct ControlSidebarView: View {
 
     private var highFrequencyCard: some View {
         stageCard(
-            title: "High-Frequency 아티팩트 제거",
-            subtitle: "구조 텐서 기반 고주파 노이즈 & CFG 링잉 억제",
+            title: tr("High-Frequency 아티팩트 제거"),
+            subtitle: tr("구조 텐서 기반 고주파 노이즈 & CFG 링잉 억제"),
             icon: "waveform",
             accent: .orange,
             timingMs: viewModel.timings.highFreqMs,
             isEnabled: $viewModel.parameters.highFrequency.enabled
         ) {
             SliderRow(
-                "고주파 피즈(Fizz) 억제",
+                tr("고주파 피즈(Fizz) 억제"),
                 value: $viewModel.parameters.highFrequency.strength,
                 in: 0...1,
                 defaultValue: 0.50,
                 accentColor: .orange
             )
             SliderRow(
-                "안티 링잉 (CFG 과샤프닝 할로)",
+                tr("안티 링잉 (CFG 과샤프닝 할로)"),
                 value: $viewModel.parameters.highFrequency.deringStrength,
                 in: 0...1,
                 defaultValue: 0.55,
                 accentColor: .orange
             )
 
-            DisclosureGroup("세부 설정", isExpanded: $expandHFExpert) {
+            DisclosureGroup(tr("세부 설정"), isExpanded: $expandHFExpert) {
                 VStack(spacing: 8) {
                     SliderRow(
-                        "윤곽/머리카락 방향성 보호",
+                        tr("윤곽/머리카락 방향성 보호"),
                         value: $viewModel.parameters.highFrequency.edgeProtection,
                         in: 0...1,
                         defaultValue: 0.80,
                         accentColor: .orange
                     )
                     SliderRow(
-                        "초고주파(1-2px) 집중도",
+                        tr("초고주파(1-2px) 집중도"),
                         value: $viewModel.parameters.highFrequency.fineScaleFocus,
                         in: 0...1,
                         defaultValue: 0.65,
                         accentColor: .orange
                     )
                     SliderRow(
-                        "자연 선명도(Coherent Clarity) 복원",
+                        tr("자연 선명도(Coherent Clarity) 복원"),
                         value: $viewModel.parameters.highFrequency.detailRestore,
                         in: 0...1,
                         defaultValue: 0.22,
@@ -622,16 +671,16 @@ public struct ControlSidebarView: View {
     // MARK: - Stage 5 Card: Optional CoreML AI Refiner
 
     private var coreMLCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Section {
             DisclosureGroup(isExpanded: $expandCoreML) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Toggle("CoreML 모델 활성화", isOn: $viewModel.parameters.coreML.enabled)
+                        Toggle(tr("CoreML 모델 활성화"), isOn: $viewModel.parameters.coreML.enabled)
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .font(.system(size: 11.5, weight: .medium))
                         Spacer()
-                        Button("모델 선택...") {
+                        Button(tr("모델 선택...")) {
                             viewModel.pickCoreMLModel()
                         }
                         .controlSize(.small)
@@ -658,13 +707,13 @@ public struct ControlSidebarView: View {
                         .padding(6)
                         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
                     } else {
-                        Text("선택 사항: Apple Neural Engine에서 실행되는 이미지 복원용 .mlpackage / .mlmodelc 모델을 연결할 수 있습니다.")
+                        Text(tr("선택 사항: Apple Neural Engine에서 실행되는 이미지 복원용 .mlpackage / .mlmodelc 모델을 연결할 수 있습니다."))
                             .font(.system(size: 10.5))
                             .foregroundStyle(.tertiary)
                     }
 
                     SliderRow(
-                        "CoreML 블렌드 강도",
+                        tr("CoreML 블렌드 강도"),
                         value: $viewModel.parameters.coreML.blend,
                         in: 0...1,
                         defaultValue: 0.65,
@@ -677,9 +726,9 @@ public struct ControlSidebarView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "brain.head.profile")
                         .foregroundStyle(.pink)
-                    Text("CoreML 뉴럴 리파이너 (선택)")
+                    Text(tr("CoreML 뉴럴 리파이너 (선택)"))
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                     Spacer()
                     if viewModel.timings.coreMLMs > 0 {
                         Text(String(format: "%.0f ms", viewModel.timings.coreMLMs))
@@ -689,12 +738,6 @@ public struct ControlSidebarView: View {
                 }
             }
         }
-        .padding(12)
-        .background(Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-        )
     }
 
     // MARK: - Reusable Stage Card Chrome
@@ -706,86 +749,34 @@ public struct ControlSidebarView: View {
         accent: Color,
         timingMs: Double,
         isEnabled: Binding<Bool>,
-        @ViewBuilder content: () -> Content
+        @ViewBuilder content: @escaping () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isEnabled.wrappedValue ? accent : .secondary)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        (isEnabled.wrappedValue ? accent : Color.gray).opacity(0.16),
-                        in: RoundedRectangle(cornerRadius: 6)
-                    )
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 12.5, weight: .bold))
-                        .foregroundStyle(isEnabled.wrappedValue ? .white : .secondary)
-                    Text(subtitle)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if isEnabled.wrappedValue && timingMs > 0.1 {
-                    Text(String(format: "%.0fms", timingMs))
-                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(accent.opacity(0.9))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(accent.opacity(0.12), in: Capsule())
-                }
-
-                Toggle("", isOn: isEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .tint(accent)
-            }
-
-            if isEnabled.wrappedValue {
-                VStack(spacing: 9) {
-                    content()
-                }
-                .opacity(viewModel.bypassAll ? 0.45 : 1.0)
-            }
-        }
-        .padding(12)
-        .background(Color.white.opacity(isEnabled.wrappedValue ? 0.05 : 0.025), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(
-                    isEnabled.wrappedValue ? accent.opacity(0.26) : Color.white.opacity(0.06),
-                    lineWidth: 1
-                )
-        )
+        SectionCard(title: title, subtitle: subtitle, icon: icon, accent: accent,
+                    badge: timingMs > 0.1 ? String(format: "%.0fms", timingMs) : nil,
+                    isOn: isEnabled, dimmed: viewModel.bypassAll, content: content)
     }
 
     // MARK: - Save Custom Preset Modal Sheet
 
     private var savePresetSheet: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("새 커스텀 프리셋 저장")
+            Text(tr("새 커스텀 프리셋 저장"))
                 .font(.headline)
 
-            TextField("프리셋 이름 (예: My Flux Portrait)", text: $viewModel.newPresetName)
+            TextField(tr("프리셋 이름 (예: My Flux Portrait)"), text: $viewModel.newPresetName)
                 .textFieldStyle(.roundedBorder)
 
-            TextField("설명 (선택)", text: $viewModel.newPresetSubtitle)
+            TextField(tr("설명 (선택)"), text: $viewModel.newPresetSubtitle)
                 .textFieldStyle(.roundedBorder)
 
             HStack {
                 Spacer()
-                Button("취소") {
+                Button(tr("취소")) {
                     viewModel.showSavePresetAlert = false
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("저장") {
+                Button(tr("저장")) {
                     viewModel.saveCurrentAsCustomPreset()
                     viewModel.showSavePresetAlert = false
                 }

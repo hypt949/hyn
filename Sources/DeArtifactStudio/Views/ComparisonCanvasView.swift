@@ -21,7 +21,7 @@ public struct ComparisonCanvasView: View {
     public var body: some View {
         ZStack {
             // Pro darkroom background
-            Color(red: 0.08, green: 0.085, blue: 0.10)
+            Theme.canvas
                 .ignoresSafeArea()
 
             if let original = viewModel.previewSourceImage {
@@ -49,20 +49,20 @@ public struct ComparisonCanvasView: View {
 
             if isDropTargeted {
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(Color.cyan, style: StrokeStyle(lineWidth: 2.5, dash: [8, 6]))
-                    .background(Color.cyan.opacity(0.08).clipShape(RoundedRectangle(cornerRadius: 14)))
+                    .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2.5, dash: [8, 6]))
+                    .background(Theme.accent.opacity(0.08).clipShape(RoundedRectangle(cornerRadius: 14)))
                     .padding(14)
                     .overlay {
                         VStack(spacing: 8) {
                             Image(systemName: "arrow.down.doc.fill")
                                 .font(.system(size: 36))
-                                .foregroundStyle(.cyan)
-                            Text("이미지 또는 폴더를 놓아 바로 분석/보정하기")
+                                .foregroundStyle(Theme.accent)
+                            Text(tr("이미지 또는 폴더를 놓아 바로 분석/보정하기"))
                                 .font(.headline)
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                         }
                         .padding(20)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                        .glassEffect(.regular, in: .rect(cornerRadius: 16))
                     }
             }
         }
@@ -143,7 +143,7 @@ public struct ComparisonCanvasView: View {
                             .overlay(
                                 Image(systemName: "arrow.left.and.right")
                                     .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(.primary)
                             )
                             .shadow(color: .black.opacity(0.45), radius: 6)
                     }
@@ -169,10 +169,10 @@ public struct ComparisonCanvasView: View {
                 // Top Corner Badges
                 VStack {
                     HStack {
-                        pillBadge(viewModel.isHoldingOriginal ? "ORIGINAL (홀드 비교)" : (viewModel.editingPatch ? "부분 수정" : "BEFORE · 원본"), color: .orange)
+                        pillBadge(viewModel.isHoldingOriginal ? tr("ORIGINAL (홀드 비교)") : (viewModel.editingPatch ? tr("부분 수정") : tr("BEFORE · 원본")), color: .orange)
                         Spacer()
                         if !viewModel.isHoldingOriginal && !viewModel.editingPatch {
-                            pillBadge(viewModel.bypassAll ? "BYPASS · 바이패스" : "AFTER · 아티팩트 제거", color: .cyan)
+                            pillBadge(viewModel.bypassAll ? tr("BYPASS · 바이패스") : tr("AFTER · 아티팩트 제거"), color: Theme.accent)
                         }
                     }
                     .padding(.horizontal, 18)
@@ -229,9 +229,9 @@ public struct ComparisonCanvasView: View {
 
     private func sideBySideView(original: CGImage, processed: CGImage) -> some View {
         HStack(spacing: 2) {
-            singlePane(image: original, label: "BEFORE · 원본", accent: .orange)
+            singlePane(image: original, label: tr("BEFORE · 원본"), accent: .orange)
             Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1)
-            singlePane(image: processed, label: "AFTER · 보정 결과", accent: .cyan)
+            singlePane(image: processed, label: tr("AFTER · 보정 결과"), accent: Theme.accent)
         }
         .gesture(panGesture)
         .simultaneousGesture(magnificationGesture)
@@ -281,12 +281,12 @@ public struct ComparisonCanvasView: View {
 
                 VStack {
                     HStack {
-                        pillBadge("DIFF HEATMAP · 제거된 아티팩트 시각화 (\(Int(viewModel.diffAmplification))× 증폭)", color: .pink)
+                        pillBadge(tr("DIFF HEATMAP · 제거된 아티팩트 시각화 ({0}× 증폭)", "\(Int(viewModel.diffAmplification))"), color: .pink)
                         Spacer()
                         HStack(spacing: 8) {
-                            Text("증폭")
+                            Text(tr("증폭"))
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(.secondary)
                             Slider(value: $viewModel.diffAmplification, in: 2...24, step: 1)
                                 .frame(width: 110)
                                 .controlSize(.small)
@@ -294,7 +294,7 @@ public struct ComparisonCanvasView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .glassCapsule()
                     }
                     .padding(14)
                     Spacer()
@@ -311,80 +311,27 @@ public struct ComparisonCanvasView: View {
     // MARK: - Empty State Welcome & Drop Zone
 
     private var emptyDropZone: some View {
-        VStack(spacing: 22) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [.cyan.opacity(0.28), .indigo.opacity(0.24)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 88, height: 88)
-                Image(systemName: "sparkles.rectangle.stack")
-                    .font(.system(size: 38, weight: .light))
-                    .foregroundStyle(
-                        LinearGradient(colors: [.cyan, .blue], startPoint: .top, endPoint: .bottom)
-                    )
-            }
-
-            VStack(spacing: 6) {
-                Text("DeArtifact Studio")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("AI 이미지의 Checkerboard · VAE · AI Grain · 고주파 아티팩트를 Metal & 2D FFT로 즉시 제거")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 460)
-            }
-
-            HStack(spacing: 12) {
-                Button {
-                    viewModel.openImagePanel()
-                } label: {
-                    Label("이미지 / 폴더 열기", systemImage: "folder.badge.plus")
-                        .font(.system(size: 13, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                }
+        ContentUnavailableView {
+            Label(tr("이미지 없음"), systemImage: "photo.on.rectangle.angled")
+        } description: {
+            Text(tr("이미지를 이 창으로 끌어오거나 열어서 아티팩트를 정리하세요."))
+        } actions: {
+            Button(tr("열기…")) { viewModel.openImagePanel() }
                 .buttonStyle(.borderedProminent)
-                .tint(.cyan)
-
-                Button {
-                    viewModel.loadSyntheticDemoImage()
-                } label: {
-                    Label("샘플 AI 아티팩트 데모 체험", systemImage: "wand.and.stars")
-                        .font(.system(size: 13, weight: .medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                }
-                .buttonStyle(.bordered)
-            }
-
-            HStack(spacing: 18) {
-                featureChip("2D FFT 체커보드 제거", icon: "grid")
-                featureChip("VAE 8×8 & 색수차 보정", icon: "square.grid.3x3")
-                featureChip("AI 그레인 NLM/크로마", icon: "aqi.medium")
-                featureChip("고주파 & 링잉 억제", icon: "waveform")
-            }
-            .padding(.top, 8)
-
-            Text("PNG · JPEG · HEIC · TIFF · WebP 파일을 이 창으로 드래그 앤 드롭하세요 (ComfyUI / A1111 메타데이터 자동 유지)")
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+            Button(tr("테스트 패턴 열기")) { viewModel.loadSyntheticDemoImage() }
         }
-        .padding(40)
     }
 
     private func featureChip(_ text: String, icon: String) -> some View {
         Label(text, systemImage: icon)
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Color.white.opacity(0.05), in: Capsule())
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.stroke))
     }
 
     // MARK: - Bottom Telemetry HUD
@@ -394,21 +341,21 @@ public struct ComparisonCanvasView: View {
             if let asset = viewModel.sourceAsset {
                 Text("\(asset.image.width)×\(asset.image.height)")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .foregroundStyle(.primary)
             }
 
             Divider().frame(height: 12)
 
             Label(viewModel.gpuDeviceName, systemImage: "cpu")
                 .font(.system(size: 11))
-                .foregroundStyle(.cyan.opacity(0.95))
+                .foregroundStyle(Theme.accent.opacity(0.95))
 
             Divider().frame(height: 12)
 
             if viewModel.isProcessing {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
-                    Text("렌더링 중...")
+                    Text(tr("렌더링 중..."))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -421,19 +368,22 @@ public struct ComparisonCanvasView: View {
             if let tag = viewModel.sourceAsset?.detectedAIWorkflowTag {
                 Divider().frame(height: 12)
                 Label(tag, systemImage: "doc.text.magnifyingglass")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Color.amberAccent)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(tag)
             }
 
             Divider().frame(height: 12)
 
             // Hold-to-compare original button
-            Text("원본 홀드")
+            Text(tr("원본 홀드"))
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 9)
                 .padding(.vertical, 3)
-                .background(viewModel.isHoldingOriginal ? Color.orange : Color.white.opacity(0.12), in: Capsule())
-                .foregroundStyle(.white)
+                .glassEffect(viewModel.isHoldingOriginal ? .regular.tint(.orange).interactive() : .regular.interactive(), in: .capsule)
+                .foregroundStyle(.primary)
                 .gesture(
                     DragGesture(minimumDistance: 0)
                         .onChanged { _ in viewModel.isHoldingOriginal = true }
@@ -442,7 +392,7 @@ public struct ComparisonCanvasView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(.ultraThinMaterial, in: Capsule())
+        .glassCapsule()
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
     }
@@ -451,13 +401,12 @@ public struct ComparisonCanvasView: View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(text)
-                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.primary)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(.black.opacity(0.62), in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassCapsule()
     }
 
     // MARK: - Gestures & Drop Handling

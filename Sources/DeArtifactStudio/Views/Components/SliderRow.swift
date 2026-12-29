@@ -1,3 +1,4 @@
+import DeArtifactCore
 import SwiftUI
 
 /// Precision pro-app slider row with formatted numeric readout and double-click reset to default.
@@ -7,7 +8,7 @@ public struct SliderRow: View {
     let range: ClosedRange<Float>
     let defaultValue: Float
     let format: FormatStyle
-    var accentColor: Color = .accentColor
+    var accentColor: Color = Theme.accent
 
     public enum FormatStyle {
         case percent
@@ -21,7 +22,7 @@ public struct SliderRow: View {
         in range: ClosedRange<Float> = 0...1,
         defaultValue: Float,
         format: FormatStyle = .percent,
-        accentColor: Color = .accentColor
+        accentColor: Color = Theme.accent
     ) {
         self.title = title
         self._value = value
@@ -32,24 +33,31 @@ public struct SliderRow: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .onTapGesture(count: 2) {
-                        value = defaultValue
-                    }
-                    .help("더블 클릭하여 기본값으로 초기화")
+                label
                 Spacer()
-                Text(formattedValue)
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.primary.opacity(0.88))
+                valueText
             }
-            Slider(value: $value, in: range)
-                .controlSize(.small)
-                .tint(accentColor)
+            slider
         }
+    }
+
+    private var label: some View {
+        Text(title)
+            .onTapGesture(count: 2) { value = defaultValue }
+            .help(tr("더블 클릭하여 기본값으로 초기화"))
+    }
+
+    private var slider: some View {
+        Slider(value: $value, in: range).labelsHidden().controlSize(.small).frame(maxWidth: .infinity)
+    }
+
+    private var valueText: some View {
+        Text(formattedValue)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            
     }
 
     private var formattedValue: String {
