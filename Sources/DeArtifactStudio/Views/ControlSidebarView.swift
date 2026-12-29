@@ -25,14 +25,19 @@ public struct ControlSidebarView: View {
             get: { portrait.wrappedValue.lips ?? LipSettings() },
             set: { portrait.wrappedValue.lips = $0 })
         return DisclosureGroup("입술") {
-            SliderRow("전체 강도", value: lip.strength, defaultValue: 0)
-            SliderRow("형태 비대칭", value: lip.shape, defaultValue: 0)
-            SliderRow("광택 완화", value: lip.gloss, defaultValue: 0.25)
-            SliderRow("입술 주름", value: lip.folds, defaultValue: 0.4)
-            SliderRow("채도 감소", value: lip.saturation, defaultValue: 0.15)
-            SliderRow("경계 부드럽게", value: lip.boundary, defaultValue: 0.25)
-            SliderRow("사진 전체 입자", value: lip.grain, defaultValue: 0)
-            Text("입술 감지 시 적용됩니다. 전체 강도 75%부터 시작하세요.")
+            Toggle("입술 보정", isOn: Binding(
+                get: { portrait.wrappedValue.lips != nil },
+                set: { portrait.wrappedValue.lips = $0 ? LipSettings() : nil }))
+            if portrait.wrappedValue.lips != nil {
+                SliderRow("전체 강도", value: lip.strength, defaultValue: 0.7)
+                SliderRow("형태 비대칭", value: lip.shape, defaultValue: 0)
+                SliderRow("광택 완화", value: lip.gloss, defaultValue: 0.25)
+                SliderRow("입술 주름", value: lip.folds, defaultValue: 0.4)
+                SliderRow("채도 감소", value: lip.saturation, defaultValue: 0.15)
+                SliderRow("경계 부드럽게", value: lip.boundary, defaultValue: 0.25)
+                SliderRow("사진 전체 입자", value: lip.grain, defaultValue: 0)
+            }
+            Text("입술 감지 시 적용됩니다. 옆얼굴과 가려진 입은 결과를 확인하세요.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

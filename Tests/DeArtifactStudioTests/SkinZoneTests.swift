@@ -64,7 +64,7 @@ final class SkinZoneTests: XCTestCase {
         let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
         encoder.setTexture(src, index: 0)
         encoder.setTexture(dst, index: 1)
-        let points: [SIMD2<Float>] = [[20,60],[280,240],[4,4],
+        let points: [SIMD2<Float>] = [[20,60],[280,240],[4,4],[2,17],
             [20,60],[280,60],[280,240],[20,240],
             [40,120],[260,120],[260,180],[40,180]]
         points.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 0) }
