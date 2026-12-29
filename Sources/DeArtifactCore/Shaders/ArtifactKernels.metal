@@ -671,16 +671,27 @@ static float dermis(float2 pos) {
 
 // Cubic cheek paths in face coordinates. Evaluate the transverse
 // distance analytically so shading stays continuous from root to tip.
-static float cheekBand(float2 p, float2 span, float4 heights, float width,
+static float cheekBand(float2 p, float2 span, float4 heights, float pitch, float sigma,
                        float2 light) {
     float t = saturate((p.x-span.x)/(span.y-span.x));
     float3 a = mix(heights.xyz,heights.yzw,t);
     float2 b = mix(a.xy,a.yz,t);
     float slope = 3.f*(b.y-b.x)/(span.y-span.x);
     float2 n = normalize(float2(-slope,1));
-    float d = (p.y-mix(b.x,b.y,t))*n.y/(width*(.78f+.38f*sin(t*3.14159f)));
-    float fade = smoothstep(0.f,.19f,t)*(1-smoothstep(.73f,1.f,t));
-    return fade*d*exp(-.5f*d*d)*(.66f+.34f*dot(n,light));
+    float distance = (p.y-mix(b.x,b.y,t))*n.y;
+    float gap = max(pitch,4.6f*sigma);
+    if (t <= 0 || t >= 1 || abs(distance) > 3.4f*gap) return 0;
+    float sum = 0;
+    // Five tapered strands share the guide but vary in separation and length.
+    for (int i=-2; i<=2; ++i) {
+        float phase = 2.4f*i+span.x*47.f;
+        float shift = i + .14f*sin(phase+4.f*t);
+        float d = (distance-gap*shift)/sigma;
+        float fade = smoothstep(0.f,.19f+.08f*cos(phase),t)
+                   * (1-smoothstep(.72f+.09f*sin(phase),1.f,t));
+        sum += fade*(1.f-.13f*abs(i))*d*exp(-.5f*d*d);
+    }
+    return sum*(.66f+.34f*dot(n,light));
 }
 
 kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
@@ -768,11 +779,13 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
             if (faceWidth > 0) {
                 // region.x is mirrored. Reflect the light into the same coordinates.
                 float2 localLight = float2(uv.x < faceCenter ? -light.x : light.x, light.y);
-                float fan = cheekBand(region,float2(.189f,.34f),float4(-.16f,-.164f,-.128f,-.14f),.006f,localLight)
-                    + cheekBand(region,float2(.12f,.304f),float4(-.178f,-.12f,-.071f,-.052f),.007f,localLight)
-                    + cheekBand(region,float2(.069f,.242f),float4(-.183f,-.105f,-.037f,.031f),.006f,localLight)
-                    + cheekBand(region,float2(.079f,.163f),float4(-.146f,-.11f,-.064f,-.026f),.0045f,localLight);
-                folds = 1.55f*fan*smoothstep(.048f,.15f,length(region-float2(.20f,-.095f)));
+                // One pore core spans about 0.23 of the pore grid spacing.
+                float sigma = max(.56f,.115f*spacing)/faceWidth;
+                float fan = cheekBand(region,float2(.189f,.34f),float4(-.16f,-.164f,-.128f,-.14f),.006f,sigma,localLight)
+                    + cheekBand(region,float2(.12f,.304f),float4(-.178f,-.12f,-.071f,-.052f),.007f,sigma,localLight)
+                    + cheekBand(region,float2(.069f,.242f),float4(-.183f,-.105f,-.037f,.031f),.006f,sigma,localLight)
+                    + cheekBand(region,float2(.079f,.163f),float4(-.146f,-.11f,-.064f,-.026f),.0045f,sigma,localLight);
+                folds = 2.1f*fan*(.54f+.46f*smoothstep(.04f,.08f,length(region-float2(.20f,-.095f))));
                 folds *= smoothstep(220.f,530.f,faceWidth);
             }
             float strength = gate*u.x*depth*(1-.65f*smoothstep(.019f,.062f,contrast));
