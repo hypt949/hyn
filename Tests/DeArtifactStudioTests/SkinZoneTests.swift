@@ -41,8 +41,8 @@ final class SkinZoneTests: XCTestCase {
         let cheek = rms(425,365)
         XCTAssertGreaterThan(cheek, 0.001)
         XCTAssertGreaterThan(rms(300,330), cheek)
-        XCTAssertLessThan(rms(420,298), cheek)
-        XCTAssertEqual(rms(420,222), 0)
+        XCTAssertLessThan(rms(420,243), cheek)
+        XCTAssertEqual(rms(420,177), 0)
         XCTAssertEqual(rms(40,40), 0)
     }
 }

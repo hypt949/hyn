@@ -657,6 +657,17 @@ static float poreField(float2 uv, float2 light) {
     return z;
 }
 
+// Smooth signed value noise. Independent scales avoid a repeating pore lattice.
+static float dermis(float2 pos) {
+    uint2 a = uint2(int2(floor(pos)));
+    uint4 h = (a.x+uint4(0,1,0,1))*1597334677u ^ (a.y+uint4(0,0,1,1))*3812015801u;
+    h ^= h>>16; h *= 2246822519u; h ^= h>>13;
+    float4 v = float4(h&65535u)/32767.5f-1.f;
+    float2 w = smoothstep(0.f,1.f,fract(pos));
+    float2 row = mix(v.xz,v.yw,w.x);
+    return mix(row.x,row.y,w.y);
+}
+
 kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                            texture2d<float,access::write> dst [[texture(1)]],
                            texture2d<float,access::read> original [[texture(2)]],
@@ -671,15 +682,16 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
     float2 uv = (float2(p)+.5f)/float2(size);
     float skin = u.w<0 ? 1.f : 0.f, hair = skin;
     float2 region = float2(0);
-    float faceWidth = 0;
+    float faceWidth = 0, faceCenter = 0;
     for (int i=0;i<int(u.w);i++) {
         float2 f = (uv-faces[i].xy)/faces[i].zw;
         float face = 1-smoothstep(.39f,.53f,length(f*float2(1.04f,.93f)));
-        float eyes = smoothstep(.075f,.16f,length(float2(abs(f.x)-.2f,f.y+.13f)));
+        float eyes = smoothstep(.082f,.146f,length(float2(abs(f.x)-.2f,1.52f*(f.y+.205f))));
         float lips = smoothstep(.12f,.23f,length(float2(f.x,(f.y-.25f)*2)));
         if (face*eyes*lips > skin) {
             skin = face*eyes*lips;
             region = float2(abs(f.x), f.y);
+            faceCenter = faces[i].x;
             faceWidth = faces[i].z*float(size.x);
         }
         float halo = 1-smoothstep(.68f,1.05f,length((f+float2(0,.12f))*float2(1,.68f)));
@@ -693,8 +705,8 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
     }
     float y = c.x;
     if (skin*u.x>0) {
-        float warm = smoothstep(.001f,.035f,c.z)*(1-smoothstep(.12f,.21f,c.z))
-                   * (1-smoothstep(.01f,.06f,c.y))*smoothstep(.06f,.19f,y)*(1-smoothstep(.83f,.98f,y));
+        float warm = smoothstep(.001f,.021f,c.z)*(1-smoothstep(.12f,.21f,c.z))
+                   * (1-smoothstep(.01f,.06f,c.y))*smoothstep(.06f,.19f,y)*(1-smoothstep(.90f,.99f,y));
         float avg = 0, contrast = 0;
         const float3 rgbY = float3(.2126f,.7152f,.0722f);
         for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
@@ -703,20 +715,20 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
             contrast = max(contrast,abs(src.read(q).x-c.x));
         }
         float detail = dot(original.read(id).rgb,rgbY)-avg;
-        float gate = skin*warm*(1-smoothstep(.025f,.09f,contrast));
+        float gate = skin*warm*(1-smoothstep(.038f,.105f,contrast));
         if (gate > 0) {
             float spacing = 2.3f+4.7f*u.y;
             float depth = 1, lines = 0, coarse = 0, fine = 0;
             if (faceWidth > 0) {
                 // Soft zones in normalized Vision face coordinates.
                 float nose = 1-smoothstep(.35f,1.f,length((region-float2(0,.055f))/float2(.115f,.15f)));
-                float eye = 1-smoothstep(.3f,1.f,length((region-float2(.20f,-.015f))/float2(.16f,.085f)));
+                float eye = 1-smoothstep(.3f,1.f,length((region-float2(.20f,-.095f))/float2(.16f,.085f)));
                 float brow = 1-smoothstep(-.36f,-.23f,region.y);
                 float chin = smoothstep(.29f,.41f,region.y)*(1-smoothstep(.13f,.29f,region.x));
                 spacing *= clamp(faceWidth/600.f,.45f,2.4f);
                 coarse = .85f*nose+.62f*chin;
                 fine = .72f*brow+.53f*eye;
-                depth = (.91f+.40f*nose+.22f*chin-.20f*brow-.53f*eye)
+                depth = (1.f+.17f*nose+.22f*chin-.20f*brow-.53f*eye)
                       * smoothstep(55.f,240.f,faceWidth);
                 lines = .33f*brow+.46f*eye;
             }
@@ -729,6 +741,8 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                 src.read(uint2(min(p+dy,size-1))).x-src.read(uint2(max(p-dy,0))).x);
             float2 light = grad/(.045f+length(grad));
             float2 st = float2(p)/spacing;
+            float tint = dermis(st*.24f);
+            st += .32f*float2(dermis(st*.61f),dermis(st*.57f+17.f));
             float relief = poreField(st,light);
             // Crossfade fixed grids to prevent stretching near zone boundaries.
             if (coarse > 0)
@@ -737,7 +751,32 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                 relief = mix(relief,poreField(st*1.23f+23.f,light),fine);
             if (lines > 0)
                 relief += lines*poreField(st*float2(.10f,1.14f)+37.f,light);
-            y += gate*u.x*(.65f*clamp(detail,-.025f,.025f)+.067f*depth*relief);
+            // Filter a stationary field along local skin tangents. Rotating
+            // sample offsets instead of coordinates avoids seams and stretching.
+            float2 f = region;
+            float cheek = smoothstep(-.12f,.08f,f.y);
+            float bridge = (1-smoothstep(.045f,.14f,f.x))
+                         * smoothstep(-.20f,-.06f,f.y)*(1-smoothstep(.12f,.23f,f.y));
+            float angle = mix(.85f*f.x,-.25f-1.6f*f.x,cheek);
+            angle = mix(angle,-1.52f,bridge);
+            angle = mix(angle,-.22f, smoothstep(.27f,.42f,f.y));
+            float2 field = float2(p)/spacing;
+            angle += .28f*dermis(field*.44f);
+            float2 tangent = float2(cos(angle),sin(angle));
+            if (faceWidth > 0 && uv.x < faceCenter) tangent.x *= -1;
+            float2 normal = float2(-tangent.y,tangent.x);
+            float2 seed = field*3.05f + .23f*dermis(field*1.3f);
+            float grain = 0;
+            for (int k=-2; k<=2; ++k) {
+                float2 tap = seed + tangent*(.62f*k);
+                grain += (3-abs(k))*(dermis(tap)-.35f*(dermis(tap+normal)+dermis(tap-normal)));
+            }
+            grain = grain*.136f + .41f*dermis(st*3.4f);
+
+            float strength = gate*u.x*depth*(1-.65f*smoothstep(.019f,.062f,contrast));
+            y += gate*u.x*.38f*clamp(detail,-.025f,.025f)
+               + strength*(.043f*relief+.041f*grain+.0025f*tint);
+            c.yz += strength*tint*float2(-.0009f,.0025f);
         }
     }
     if (hair*u.z>0) {
