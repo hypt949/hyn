@@ -641,7 +641,7 @@ kernel void photoRepair(texture2d<float, access::read> src [[texture(0)]],
 }
 
 // Jittered pore centres with a dark depression and a shallow raised rim.
-static float poreField(float2 uv) {
+static float poreField(float2 uv, float2 light) {
     float z = 0;
     for (int j=-1;j<=1;j++) for (int i=-1;i<=1;i++) {
         float2 cell = floor(uv)+float2(i,j);
@@ -650,7 +650,9 @@ static float poreField(float2 uv) {
         float2 centre = cell + .18f + .64f*float2(h&255u,(h>>8)&255u)/255.f;
         float2 d = (uv-centre)*float2(1.13f,.91f);
         float q = dot(d,d);
-        z += (.25f*exp(-q*13.f)-exp(-q*52.f))*(.4f+.6f*float(h>>16)/65535.f);
+        // Odd directional component keeps average luminance unchanged.
+        float rim = exp(-q*13.f);
+        z += ((.25f-2.f*dot(d,light))*rim-exp(-q*52.f))*(.4f+.6f*float(h>>16)/65535.f);
     }
     return z;
 }
@@ -668,12 +670,18 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
     if (c.w<.999f || any(p<5) || any(p>=size-5)) { dst.write(c,id); return; }
     float2 uv = (float2(p)+.5f)/float2(size);
     float skin = u.w<0 ? 1.f : 0.f, hair = skin;
+    float2 region = float2(0);
+    float faceWidth = 0;
     for (int i=0;i<int(u.w);i++) {
         float2 f = (uv-faces[i].xy)/faces[i].zw;
         float face = 1-smoothstep(.39f,.53f,length(f*float2(1.04f,.93f)));
         float eyes = smoothstep(.075f,.16f,length(float2(abs(f.x)-.2f,f.y+.13f)));
         float lips = smoothstep(.12f,.23f,length(float2(f.x,(f.y-.25f)*2)));
-        skin = max(skin,face*eyes*lips);
+        if (face*eyes*lips > skin) {
+            skin = face*eyes*lips;
+            region = float2(abs(f.x), f.y);
+            faceWidth = faces[i].z*float(size.x);
+        }
         float halo = 1-smoothstep(.68f,1.05f,length((f+float2(0,.12f))*float2(1,.68f)));
         hair = max(hair,halo*(1-face));
     }
@@ -695,9 +703,42 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
             contrast = max(contrast,abs(src.read(q).x-c.x));
         }
         float detail = dot(original.read(id).rgb,rgbY)-avg;
-        float relief = poreField(float2(p)/(2.3f+4.7f*u.y));
         float gate = skin*warm*(1-smoothstep(.025f,.09f,contrast));
-        y += gate*u.x*(.65f*clamp(detail,-.025f,.025f)+.067f*relief);
+        if (gate > 0) {
+            float spacing = 2.3f+4.7f*u.y;
+            float depth = 1, lines = 0, coarse = 0, fine = 0;
+            if (faceWidth > 0) {
+                // Soft zones in normalized Vision face coordinates.
+                float nose = 1-smoothstep(.35f,1.f,length((region-float2(0,.055f))/float2(.115f,.15f)));
+                float eye = 1-smoothstep(.3f,1.f,length((region-float2(.20f,-.015f))/float2(.16f,.085f)));
+                float brow = 1-smoothstep(-.36f,-.23f,region.y);
+                float chin = smoothstep(.29f,.41f,region.y)*(1-smoothstep(.13f,.29f,region.x));
+                spacing *= clamp(faceWidth/600.f,.45f,2.4f);
+                coarse = .85f*nose+.62f*chin;
+                fine = .72f*brow+.53f*eye;
+                depth = (.91f+.40f*nose+.22f*chin-.20f*brow-.53f*eye)
+                      * smoothstep(55.f,240.f,faceWidth);
+                lines = .33f*brow+.46f*eye;
+            }
+            spacing = max(2.2f,spacing);
+            // Estimate local illumination from opposing luminance samples.
+            int r = int(clamp(round(spacing*2),4.f,24.f));
+            int2 dx = int2(r,0), dy = int2(0,r);
+            float2 grad = float2(
+                src.read(uint2(min(p+dx,size-1))).x-src.read(uint2(max(p-dx,0))).x,
+                src.read(uint2(min(p+dy,size-1))).x-src.read(uint2(max(p-dy,0))).x);
+            float2 light = grad/(.045f+length(grad));
+            float2 st = float2(p)/spacing;
+            float relief = poreField(st,light);
+            // Crossfade fixed grids to prevent stretching near zone boundaries.
+            if (coarse > 0)
+                relief = mix(relief,poreField(st*.74f+13.f,light),coarse);
+            if (fine > 0)
+                relief = mix(relief,poreField(st*1.23f+23.f,light),fine);
+            if (lines > 0)
+                relief += lines*poreField(st*float2(.10f,1.14f)+37.f,light);
+            y += gate*u.x*(.65f*clamp(detail,-.025f,.025f)+.067f*depth*relief);
+        }
     }
     if (hair*u.z>0) {
         // Match a ridge on both sides of a gap, including diagonal strands.
