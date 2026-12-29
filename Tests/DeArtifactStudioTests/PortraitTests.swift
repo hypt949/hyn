@@ -112,6 +112,10 @@ final class PortraitTests: XCTestCase {
                          from: MTLRegionMake2D(0,0,image.width,image.height), mipmapLevel: 0)
         }
         XCTAssertTrue(excluded.contains(255))
+        // A binary feature mask leaves visible outlines around eyes and brows.
+        XCTAssertGreaterThan(Set(excluded).count, 16)
+        let feather = excluded.filter { $0 > 16 && $0 < 239 }.count
+        XCTAssertGreaterThan(feather, excluded.filter { $0 == 255 }.count / 4)
         var p = ArtifactParameters.bypass
         p.portrait = PortraitSettings()
         p.portrait?.pores = 0

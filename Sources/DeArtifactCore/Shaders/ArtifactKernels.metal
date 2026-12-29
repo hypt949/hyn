@@ -1197,7 +1197,8 @@ kernel void clearSkin(texture2d<float,access::read> src [[texture(0)]],
     if (any(p>=size)) return;
     float4 c = src.read(id);
     dst.write(c,id);
-    if (c.w<.999f || excluded.read(id).r>0.f) return;
+    float protection = excluded.read(id).r;
+    if (c.w<.999f || protection>=1.f) return;
     float2 uv = (float2(id)+.5f)/float2(size);
     float mask = 0, width = 0;
     for (int i=0;i<int(u.y);++i) {
@@ -1212,15 +1213,14 @@ kernel void clearSkin(texture2d<float,access::read> src [[texture(0)]],
     if (mask<=0) return;
     float3 lab = skinLab(c.xyz);
     float2 chroma = 0, gradient = 0;
-    float total = 0, coverage = 0, norm = 0;
+    float total = 0, norm = 0;
     int stepPx = max(1,int(round(width*.006f)));
     for (int j=-2;j<=2;++j) for (int i=-2;i<=2;++i) {
         int2 delta = int2(i,j);
         uint2 q = uint2(clamp(p+delta*stepPx,int2(0),size-1));
         float w = exp(-.32f*dot(float2(delta),float2(delta)));
+        w *= 1.f-excluded.read(q).r;
         norm += w;
-        if (excluded.read(q).r>0.f) continue;
-        coverage += w;
         float3 neighbor = skinLab(src.read(q).xyz);
         float3 diff = neighbor-lab;
         gradient += w*float2(delta)*diff.x;
@@ -1235,6 +1235,6 @@ kernel void clearSkin(texture2d<float,access::read> src [[texture(0)]],
     lab.yz = mix(lab.yz,chroma/total,.78f);
     lab.x += 4.3f*mid*mid;
     lab.y += 1.65f*smoothstep(.75f,4.f,edge)*(1-smoothstep(8.f,18.f,edge))*mid;
-    mask *= smoothstep(.54f,1.f,coverage/norm);
+    mask *= 1.f-protection;
     dst.write(float4(mix(c.xyz,skinYCC(lab),mask*u.x),c.w),id);
 }

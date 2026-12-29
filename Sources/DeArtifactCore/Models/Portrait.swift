@@ -29,7 +29,7 @@ public struct PortraitSettings: Codable, Equatable, Sendable {
                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0),
               let bytes = bitmap.data else { throw MetalEngineError.imageConversionFailed }
         bitmap.setFillColor(gray: 1, alpha: 1)
-        bitmap.setStrokeColor(gray: 1, alpha: 1)
+        bitmap.setBlendMode(.lighten)
         bitmap.setLineJoin(.round)
         bitmap.setLineCap(.round)
         var boxes = [SIMD4<Float>]()
@@ -40,10 +40,26 @@ public struct PortraitSettings: Codable, Equatable, Sendable {
                   let lb = lm.leftEyebrow, let rb = lm.rightEyebrow, let lips = lm.outerLips else { continue }
             boxes.append(SIMD4(Float(b.midX), Float(1-b.midY), Float(b.width), Float(b.height)))
             for (i, shape) in [left,right,lips,lb,rb].enumerated() {
-                bitmap.setLineWidth(b.width*size.width*(i < 3 ? 0.026 : 0.055))
-                bitmap.addLines(between: shape.pointsInImage(imageSize: size))
-                bitmap.closePath()
-                bitmap.drawPath(using: .fillStroke)
+                let path = CGMutablePath()
+                path.addLines(between: shape.pointsInImage(imageSize: size))
+                if i < 3 { path.closeSubpath() }
+                let width = b.width*size.width
+                let core = width*(i < 3 ? 0.005 : 0.013)
+                let feather = width*(i < 3 ? 0.047 : 0.058)
+                // Overlapping features keep the stronger protection. Feather only
+                // the mask, never the source pixels or the luminance detail.
+                let steps = min(64, max(12, Int(ceil(feather))))
+                for layer in (0..<steps).reversed() {
+                    let t = CGFloat(layer)/CGFloat(steps)
+                    bitmap.setStrokeColor(gray: 1-t*t*(3-2*t), alpha: 1)
+                    bitmap.setLineWidth(2*(core+t*feather))
+                    bitmap.addPath(path)
+                    bitmap.strokePath()
+                }
+                if i < 3 {
+                    bitmap.addPath(path)
+                    bitmap.fillPath()
+                }
             }
         }
         guard !boxes.isEmpty else { return nil }
