@@ -1057,3 +1057,102 @@ kernel void localRetouch(texture2d<float,access::sample> src [[texture(0)]],
     }
     dst.write(c,id);
 }
+
+// Even-odd fill with a feathered margin on both sides of the lip tissue.
+static bool lipInside(float2 p, device const float2 *points, int count, thread float &edge) {
+    bool inside = false;
+    float2 a = points[count-1];
+    for (int i=0;i<count;i++) {
+        float2 b = points[i], ab = b-a;
+        float2 delta = p-a;
+        float t = saturate(dot(delta,ab)/max(dot(ab,ab),.0001f));
+        edge = min(edge,length(delta-t*ab));
+        if ((a.y>p.y)!=(b.y>p.y) && delta.x < ab.x*delta.y/ab.y) inside = !inside;
+        a = b;
+    }
+    return inside;
+}
+
+// Paired dark grooves and lit rims. Integrate at subpixel offsets for small mouths.
+static float lipFold(float2 uv, float width) {
+    float2 q = float2(uv.x*(1.f+.23f*uv.y*uv.y),uv.y);
+    q.x += .008f*dermis(q*float2(11,2));
+    float x = q.x*31.f;
+    float cell = floor(x);
+    float seed = dermis(float2(cell,19));
+    float d = fract(x)-.5f-.21f*seed;
+    float w = max(.067f+.027f*seed,15.f/width);
+    float groove = exp(-d*d/(w*w));
+    float rim = exp(-powr(abs(d-1.5f*w)/w,2.f));
+    float fade = smoothstep(-.65f,.35f,dermis(float2(cell,uv.y*3.4f)));
+    return (.68f*rim-groove)*fade*(.6f+.4f*smoothstep(-.1f,.15f,uv.y));
+}
+
+kernel void lipDetail(texture2d<float,access::sample> src [[texture(0)]],
+                      texture2d<float,access::write> dst [[texture(1)]],
+                      device const float2 *records [[buffer(0)]],
+                      constant float4 *settings [[buffer(1)]],
+                      uint2 id [[thread_position_in_grid]]) {
+    if (id.x>=src.get_width() || id.y>=src.get_height()) return;
+    float4 original = src.read(id), c = original;
+    if (c.w < .999f) { dst.write(c,id); return; }
+    constexpr sampler linearPixel(coord::pixel, address::clamp_to_edge, filter::linear);
+    float4 u = settings[0], v = settings[1];
+    float2 p = float2(id)+.5f;
+    int cursor = 0;
+    for (int i=0;i<int(u.y);++i) {
+        float2 lo = records[cursor], hi = records[cursor+1];
+        int2 counts = int2(records[cursor+2]);
+        device const float2 *rim = records+cursor+3;
+        cursor += 3+counts.x+counts.y;
+        float2 extent = hi-lo;
+        float scale = extent.x/500.f;
+        float feather = max(1.f,3.f*scale);
+        if (any(p<lo-3*feather) || any(p>hi+3*feather)) continue;
+        float2 uv = (p-lo)/extent-.5f;
+        float outer = 1e4f, inner = 1e4f;
+        bool inside = lipInside(p,rim,counts.x,outer);
+        if (lipInside(p,rim+counts.x,counts.y,inner)) continue;
+        if (!inside && outer>3*feather) continue;
+        float protect = smoothstep(.5f,feather*1.6f,inner)*smoothstep(42.f,110.f,extent.x);
+        float tissue = inside ? smoothstep(0.f,feather,outer) : 0.f;
+        float2 pos = p;
+        // A small localized corner shift and one softened Cupid's bow peak.
+        float corner = smoothstep(.19f,.45f,uv.x);
+        float peak = exp(-100.f*(uv.x+.12f)*(uv.x+.12f))*smoothstep(.1f,.4f,-uv.y);
+        float envelope = inside ? 1.f : 1.f-smoothstep(0.f,3*feather,outer);
+        pos.y -= u.z*scale*(3.f*corner+2.f*peak)*envelope*protect;
+        c = src.sample(linearPixel,pos);
+        float2 dx = float2(feather,0), dy = dx.yx;
+        float4 a = src.sample(linearPixel,pos-dx), b = src.sample(linearPixel,pos+dx);
+        float4 avg = .25f*(a+b+src.sample(linearPixel,pos-dy)+src.sample(linearPixel,pos+dy));
+        float patch = dermis(uv*float2(13,4));
+        float mask = protect*tissue*smoothstep(.04f,.17f,c.x);
+        float preserve = 1.f-.68f*smoothstep(.02f,.22f,uv.y)*(1.f-smoothstep(.04f,.23f,abs(uv.x)));
+        float neighbor = min(src.sample(linearPixel,pos-3.f*dx).x,src.sample(linearPixel,pos+3.f*dx).x);
+        float darken = max(0.f,c.x-min(neighbor,min(a.x,b.x)));
+        c.x -= mask*u.w*darken*preserve*smoothstep(-.6f,.35f,patch);
+        float fold = lipFold(uv,extent.x);
+        if (extent.x<300.f) {
+            float2 sub = float2(.33f/extent.x,0);
+            fold = (fold+lipFold(uv-sub,extent.x)+lipFold(uv+sub,extent.x))/3.f;
+        }
+        c.x += mask*v.x*(.095f*fold+.018f*dermis(uv*float2(65,7)));
+        float interior = outer/max(outer+inner,.01f);
+        float colorMask = mask*smoothstep(0.f,5.f*feather,outer);
+        c.yz *= 1.f-colorMask*v.y;
+        c.z += colorMask*v.y*(.058f*(interior-.5f)+.025f*patch);
+        float edgeMix = protect*v.z*(1.f-smoothstep(0.f,2*feather,outer));
+        c.xyz = mix(c.xyz,avg.xyz,edgeMix*smoothstep(-.35f,.48f,patch));
+        if (!inside && uv.y<0.f) c.x += .03f*edgeMix;
+        break;
+    }
+    if (v.w>0.f) {
+        uint h = id.x*1597334677u ^ id.y*3812015801u;
+        h ^= h>>16; h *= 2246822519u; h ^= h>>13;
+        float gaussian = sqrt(-2.f*log((float(h&65535u)+1.f)/65537.f))*cos(float(h>>16)*.0000958738f);
+        c.x += gaussian*v.w*.04f*min(c.x,1.f-c.x);
+    }
+    c.x = saturate(c.x);
+    dst.write(float4(mix(original.xyz,c.xyz,u.x),original.w),id);
+}

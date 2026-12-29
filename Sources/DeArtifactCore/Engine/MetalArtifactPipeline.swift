@@ -292,6 +292,28 @@ public final class MetalArtifactPipeline: @unchecked Sendable {
             highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
         }
 
+        if let portrait = parameters.portrait, portrait.enabled, let lip = portrait.lips, lip.strength > 0 {
+            let start = CFAbsoluteTimeGetCurrent()
+            let mouths = try PortraitSettings.lipContours(originalImage)
+            if !mouths.isEmpty {
+                var settings = SIMD8<Float>(lip.strength, Float(mouths.count), lip.shape, lip.gloss,
+                                            lip.folds, lip.saturation, lip.boundary, lip.grain)
+                let buffer = mouths.flatMap { $0 }
+                guard let data = buffer.withUnsafeBytes({ bytes in
+                    context.device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count)
+                }) else { throw MetalEngineError.imageConversionFailed }
+                try runPass { encoder in
+                    encoder.setTexture(srcYCC, index: 0)
+                    encoder.setTexture(dstYCC, index: 1)
+                    encoder.setBuffer(data, offset: 0, index: 0)
+                    encoder.setBytes(&settings, length: MemoryLayout<SIMD8<Float>>.stride, index: 1)
+                    context.dispatch2D(encoder: encoder, pipeline: context.lipDetail, width: width, height: height)
+                }
+                swap(&srcYCC, &dstYCC)
+            }
+            highFreqMs += (CFAbsoluteTimeGetCurrent() - start) * 1000
+        }
+
         // Convert YCbCr -> RGBA8
         try runPass { encoder in
             encoder.setTexture(srcYCC, index: 0)

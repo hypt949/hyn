@@ -2,11 +2,43 @@ import Foundation
 import Vision
 import Metal
 
+public struct LipSettings: Codable, Equatable, Sendable {
+    public var strength: Float = 0
+    public var shape: Float = 0
+    public var gloss: Float = 0.25
+    public var folds: Float = 0.4
+    public var saturation: Float = 0.15
+    public var boundary: Float = 0.25
+    public var grain: Float = 0
+    public init() {}
+}
+
 public struct PortraitSettings: Codable, Equatable, Sendable {
     public var enabled = true
     public var faceOnly = true
     public var pores: Float = 0.46
     public var scale: Float = 0.4
+    public var lips: LipSettings?
+
+    // Each record contains pixel bounds, vertex counts, then outer and inner loops.
+    static func lipContours(_ image: CGImage) throws -> [[SIMD2<Float>]] {
+        let request = VNDetectFaceLandmarksRequest()
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        let size = CGSize(width: image.width, height: image.height)
+        return (request.results ?? []).prefix(32).compactMap { face in
+            guard let outer = face.landmarks?.outerLips, let inner = face.landmarks?.innerLips,
+                  outer.pointCount >= 3, inner.pointCount >= 3 else { return nil }
+            let points = [outer, inner].flatMap { loop in
+                loop.pointsInImage(imageSize: size).map { SIMD2<Float>(Float($0.x), Float(size.height - $0.y)) }
+            }
+            let rim = points.prefix(outer.pointCount)
+            let lo = rim.reduce(points[0], simd_min)
+            let hi = rim.reduce(points[0], simd_max)
+            guard hi.x - lo.x >= 42, hi.y - lo.y >= 10 else { return nil }
+            return [lo, hi, SIMD2(Float(outer.pointCount), Float(inner.pointCount))] + points
+        }
+    }
+
     public var hair: Float = 0.55
     public init() {}
 

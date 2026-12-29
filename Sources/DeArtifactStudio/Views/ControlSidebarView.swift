@@ -20,6 +20,23 @@ public struct ControlSidebarView: View {
         self.viewModel = viewModel
     }
 
+    private func lipControls(_ portrait: Binding<PortraitSettings>) -> some View {
+        let lip = Binding<LipSettings>(
+            get: { portrait.wrappedValue.lips ?? LipSettings() },
+            set: { portrait.wrappedValue.lips = $0 })
+        return DisclosureGroup("입술") {
+            SliderRow("전체 강도", value: lip.strength, defaultValue: 0)
+            SliderRow("형태 비대칭", value: lip.shape, defaultValue: 0)
+            SliderRow("광택 완화", value: lip.gloss, defaultValue: 0.25)
+            SliderRow("입술 주름", value: lip.folds, defaultValue: 0.4)
+            SliderRow("채도 감소", value: lip.saturation, defaultValue: 0.15)
+            SliderRow("경계 부드럽게", value: lip.boundary, defaultValue: 0.25)
+            SliderRow("사진 전체 입자", value: lip.grain, defaultValue: 0)
+            Text("입술 감지 시 적용됩니다. 전체 강도 75%부터 시작하세요.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private var portraitCard: some View {
         let p = Binding<PortraitSettings>(
             get: { viewModel.parameters.portrait ?? PortraitSettings() },
@@ -28,7 +45,7 @@ public struct ControlSidebarView: View {
         return VStack(alignment: .leading, spacing: 10) {
             Toggle(isOn: Binding(get: { viewModel.parameters.portrait?.enabled == true },
                                  set: { p.wrappedValue.enabled = $0 })) {
-                Label("피부와 머리카락", systemImage: "person.crop.square").font(.headline)
+                Label("피부 · 입술 · 머리카락", systemImage: "person.crop.square").font(.headline)
             }.toggleStyle(.switch)
             if p.wrappedValue.enabled && viewModel.parameters.portrait != nil {
                 Toggle("감지된 얼굴과 주변만", isOn: p.faceOnly)
@@ -36,6 +53,7 @@ public struct ControlSidebarView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 SliderRow("피부 결 복원 · 모공 합성", value: p.pores, defaultValue: 0.46)
                 SliderRow("모공 크기", value: p.scale, defaultValue: 0.4)
+                lipControls(p)
                 SliderRow("머리카락 연결 · 가닥 강조", value: p.hair, defaultValue: 0.55)
             }
         }.padding(12).background(.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
