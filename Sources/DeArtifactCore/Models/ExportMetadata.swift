@@ -63,13 +63,17 @@ public enum VirtualCamera: String, Codable, CaseIterable, Sendable {
             ]]
         }
         let tiff: [CFString: Any] = [
-            kCGImagePropertyTIFFMake: "DeArtifact Studio",
+            kCGImagePropertyTIFFMake: "Apple",
             kCGImagePropertyTIFFModel: model,
             kCGImagePropertyTIFFSoftware: label,
             kCGImagePropertyTIFFImageDescription: label
         ]
         var exif: [CFString: Any] = [
             kCGImagePropertyExifUserComment: label,
+            kCGImagePropertyExifExposureProgram: 2,
+            kCGImagePropertyExifExposureMode: 0,
+            kCGImagePropertyExifWhiteBalance: 0,
+            kCGImagePropertyExifFlash: 16,
             kCGImagePropertyExifLensModel: lensName,
             kCGImagePropertyExifFNumber: aperture,
             kCGImagePropertyExifISOSpeedRatings: [iso],

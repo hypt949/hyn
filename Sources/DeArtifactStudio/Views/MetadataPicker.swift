@@ -18,6 +18,10 @@ struct MetadataPicker: View {
                 Picker("기종", selection: $settings.selectedCamera) {
                     ForEach(VirtualCamera.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
+                Button("iPhone 기본 · 1× 자동") {
+                    settings.selectedLens = .main
+                }
+                Text("합성 EXIF·XMP · C2PA 촬영 인증 없음")
                 Picker("렌즈", selection: $settings.selectedLens) {
                     ForEach(settings.selectedCamera.lenses, id: \.self) { lens in
                         let mm = settings.selectedCamera.specs(lens).mm

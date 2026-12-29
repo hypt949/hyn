@@ -120,7 +120,18 @@ public enum ImageIOHelper {
             props[kCGImageDestinationLossyCompressionQuality] = settings.quality
         }
 
-        CGImageDestinationAddImage(dest, image, props as CFDictionary)
+        if settings.metadataMode == .synthetic {
+            let metadata = CGImageMetadataCreateMutable()
+            let tool = "DeArtifact Studio - Synthetic metadata"
+            let profile = "Synthetic metadata · Apple \(settings.selectedCamera.rawValue) · \(settings.selectedLens.rawValue) · Auto exposure / Auto WB"
+            CGImageMetadataSetValueWithPath(metadata, nil, "xmp:Label" as CFString, profile as CFString)
+            CGImageMetadataSetValueWithPath(metadata, nil, "xmp:CreatorTool" as CFString, tool as CFString)
+            CGImageMetadataSetValueWithPath(metadata, nil, "tiff:Make" as CFString, "Apple" as CFString)
+            CGImageMetadataSetValueWithPath(metadata, nil, "tiff:Model" as CFString, settings.selectedCamera.rawValue as CFString)
+            CGImageDestinationAddImageAndMetadata(dest, image, metadata, props as CFDictionary)
+        } else {
+            CGImageDestinationAddImage(dest, image, props as CFDictionary)
+        }
         guard CGImageDestinationFinalize(dest) else {
             throw ImageIOError.saveFailed(url)
         }

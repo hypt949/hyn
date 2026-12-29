@@ -51,6 +51,14 @@ final class MetadataTests: XCTestCase {
                 XCTAssertFalse(props.contains("Private"))
                 XCTAssertEqual(props.contains("Synthetic metadata"),mode == .synthetic,format.rawValue)
                 XCTAssertEqual(props.contains("iPhone 17 Pro"),mode == .synthetic,format.rawValue)
+                if mode == .synthetic {
+                    let data = try Data(contentsOf: dest)
+                    XCTAssertNotNil(data.range(of: Data("xmp:Label".utf8)), format.rawValue)
+                    if format != .png {
+                        let exif = output.properties[kCGImagePropertyExifDictionary] as? [CFString:Any]
+                        XCTAssertEqual(exif?[kCGImagePropertyExifWhiteBalance] as? Int, 0, format.rawValue)
+                    }
+                }
                 if mode == .strip { XCTAssertTrue(output.pngTextChunks.isEmpty) }
             }
         }
