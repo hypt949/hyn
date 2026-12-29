@@ -785,7 +785,9 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                     + cheekBand(region,float2(.12f,.304f),float4(-.178f,-.12f,-.071f,-.052f),.007f,sigma,localLight)
                     + cheekBand(region,float2(.069f,.242f),float4(-.183f,-.105f,-.037f,.031f),.006f,sigma,localLight)
                     + cheekBand(region,float2(.079f,.163f),float4(-.146f,-.11f,-.064f,-.026f),.0045f,sigma,localLight);
-                folds = 2.1f*fan*(.54f+.46f*smoothstep(.04f,.08f,length(region-float2(.20f,-.095f))));
+                // Keep the eye mask intact. Fade only the strands toward the nostril base.
+                float falloff = 1.f-smoothstep(-.115f,.055f,region.y);
+                folds = 3.1f*fan*falloff;
                 folds *= smoothstep(220.f,530.f,faceWidth);
             }
             float strength = gate*u.x*depth*(1-.65f*smoothstep(.019f,.062f,contrast));
