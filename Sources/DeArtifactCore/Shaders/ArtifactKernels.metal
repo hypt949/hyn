@@ -668,6 +668,21 @@ static float dermis(float2 pos) {
     return mix(row.x,row.y,w.y);
 }
 
+
+// Cubic cheek paths in face coordinates. Evaluate the transverse
+// distance analytically so shading stays continuous from root to tip.
+static float cheekBand(float2 p, float2 span, float4 heights, float width,
+                       float2 light) {
+    float t = saturate((p.x-span.x)/(span.y-span.x));
+    float3 a = mix(heights.xyz,heights.yzw,t);
+    float2 b = mix(a.xy,a.yz,t);
+    float slope = 3.f*(b.y-b.x)/(span.y-span.x);
+    float2 n = normalize(float2(-slope,1));
+    float d = (p.y-mix(b.x,b.y,t))*n.y/(width*(.78f+.38f*sin(t*3.14159f)));
+    float fade = smoothstep(0.f,.19f,t)*(1-smoothstep(.73f,1.f,t));
+    return fade*d*exp(-.5f*d*d)*(.66f+.34f*dot(n,light));
+}
+
 kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                            texture2d<float,access::write> dst [[texture(1)]],
                            texture2d<float,access::read> original [[texture(2)]],
@@ -718,7 +733,7 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
         float gate = skin*warm*(1-smoothstep(.038f,.105f,contrast));
         if (gate > 0) {
             float spacing = 2.3f+4.7f*u.y;
-            float depth = 1, lines = 0, coarse = 0, fine = 0;
+            float depth = 1, coarse = 0, fine = 0;
             if (faceWidth > 0) {
                 // Soft zones in normalized Vision face coordinates.
                 float nose = 1-smoothstep(.35f,1.f,length((region-float2(0,.055f))/float2(.115f,.15f)));
@@ -730,7 +745,7 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                 fine = .72f*brow+.53f*eye;
                 depth = (1.f+.17f*nose+.22f*chin-.20f*brow-.53f*eye)
                       * smoothstep(55.f,240.f,faceWidth);
-                lines = .33f*brow+.46f*eye;
+
             }
             spacing = max(2.2f,spacing);
             // Estimate local illumination from opposing luminance samples.
@@ -749,33 +764,20 @@ kernel void portraitDetail(texture2d<float,access::read> src [[texture(0)]],
                 relief = mix(relief,poreField(st*.74f+13.f,light),coarse);
             if (fine > 0)
                 relief = mix(relief,poreField(st*1.23f+23.f,light),fine);
-            if (lines > 0)
-                relief += lines*poreField(st*float2(.10f,1.14f)+37.f,light);
-            // Filter a stationary field along local skin tangents. Rotating
-            // sample offsets instead of coordinates avoids seams and stretching.
-            float2 f = region;
-            float cheek = smoothstep(-.12f,.08f,f.y);
-            float bridge = (1-smoothstep(.045f,.14f,f.x))
-                         * smoothstep(-.20f,-.06f,f.y)*(1-smoothstep(.12f,.23f,f.y));
-            float angle = mix(.85f*f.x,-.25f-1.6f*f.x,cheek);
-            angle = mix(angle,-1.52f,bridge);
-            angle = mix(angle,-.22f, smoothstep(.27f,.42f,f.y));
-            float2 field = float2(p)/spacing;
-            angle += .28f*dermis(field*.44f);
-            float2 tangent = float2(cos(angle),sin(angle));
-            if (faceWidth > 0 && uv.x < faceCenter) tangent.x *= -1;
-            float2 normal = float2(-tangent.y,tangent.x);
-            float2 seed = field*3.05f + .23f*dermis(field*1.3f);
-            float grain = 0;
-            for (int k=-2; k<=2; ++k) {
-                float2 tap = seed + tangent*(.62f*k);
-                grain += (3-abs(k))*(dermis(tap)-.35f*(dermis(tap+normal)+dermis(tap-normal)));
+            float folds = 0;
+            if (faceWidth > 0) {
+                // region.x is mirrored. Reflect the light into the same coordinates.
+                float2 localLight = float2(uv.x < faceCenter ? -light.x : light.x, light.y);
+                float fan = cheekBand(region,float2(.189f,.34f),float4(-.16f,-.164f,-.128f,-.14f),.006f,localLight)
+                    + cheekBand(region,float2(.12f,.304f),float4(-.178f,-.12f,-.071f,-.052f),.007f,localLight)
+                    + cheekBand(region,float2(.069f,.242f),float4(-.183f,-.105f,-.037f,.031f),.006f,localLight)
+                    + cheekBand(region,float2(.079f,.163f),float4(-.146f,-.11f,-.064f,-.026f),.0045f,localLight);
+                folds = 1.55f*fan*smoothstep(.048f,.15f,length(region-float2(.20f,-.095f)));
+                folds *= smoothstep(220.f,530.f,faceWidth);
             }
-            grain = grain*.136f + .41f*dermis(st*3.4f);
-
             float strength = gate*u.x*depth*(1-.65f*smoothstep(.019f,.062f,contrast));
             y += gate*u.x*.38f*clamp(detail,-.025f,.025f)
-               + strength*(.043f*relief+.041f*grain+.0025f*tint);
+               + strength*(.032f*relief+.027f*folds+.0025f*tint);
             c.yz += strength*tint*float2(-.0009f,.0025f);
         }
     }
