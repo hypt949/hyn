@@ -97,6 +97,26 @@ final class PeriodicPatternTests: XCTestCase {
 
     // MARK: Tests
 
+    func testFlatGridAdaptsToPeriodAndProtectsIsolatedMark() throws {
+        let w = 521, h = 497
+        for period in [52, 72, 100] {
+            let base: Float = period == 72 ? 1 : 0
+            var plane = [Float](repeating: base, count: w*h)
+            let mark = 230*w+235
+            plane[mark] = 1-base
+            let reference = image([plane,plane,plane],w,h)
+            for y in 0..<h {
+                for x in 0..<w where x%period < 12 && y%period < 8 {
+                    plane[y*w+x] = abs(base-1.0/255)
+                }
+            }
+            let input = image([plane,plane,plane],w,h)
+            let result = try ResidualCleaner.process(input, strength: 1)
+            XCTAssertEqual(pixels(result)[mark*4],pixels(reference)[mark*4])
+            XCTAssertLessThan(rms(result,reference),0.3*rms(input,reference))
+        }
+    }
+
     func testResidualPresetLearnsDifferentRandomEchoes() throws {
         let preset = try XCTUnwrap(ArtifactPreset.builtInPresets.first { $0.name == "Residual Clean" })
         let engine = try ProcessingCoordinator()
