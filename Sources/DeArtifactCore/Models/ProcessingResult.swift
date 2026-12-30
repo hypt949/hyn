@@ -90,12 +90,19 @@ public struct PipelineTimings: Equatable, Sendable {
     }
 }
 
+public enum GridReport: @unchecked Sendable {
+    case tooSmall
+    case notFound
+    case detected(reference: CGImage, observed: CGImage, map: CGImage?, period: Double, angle: Double, repeats: Int)
+}
+
 /// Full output returned by `ProcessingCoordinator`.
 public struct ProcessingResult: @unchecked Sendable {
     public let outputImage: CGImage
     public let diffHeatmapImage: CGImage?
     public let fftInspection: FFTInspectionData?
     /// What the whole-image pattern stage found (nil when it is off).
+    public let gridReport: GridReport?
     public let periodicReport: PeriodicPatternReport?
     public let timings: PipelineTimings
     public let processedWidth: Int
@@ -105,6 +112,7 @@ public struct ProcessingResult: @unchecked Sendable {
         outputImage: CGImage,
         diffHeatmapImage: CGImage?,
         fftInspection: FFTInspectionData?,
+        gridReport: GridReport? = nil,
         periodicReport: PeriodicPatternReport? = nil,
         timings: PipelineTimings,
         processedWidth: Int,
@@ -113,6 +121,7 @@ public struct ProcessingResult: @unchecked Sendable {
         self.outputImage = outputImage
         self.diffHeatmapImage = diffHeatmapImage
         self.fftInspection = fftInspection
+        self.gridReport = gridReport
         self.periodicReport = periodicReport
         self.timings = timings
         self.processedWidth = processedWidth

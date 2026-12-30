@@ -94,6 +94,7 @@ public final class StudioViewModel: ObservableObject {
     @Published public var diffHeatmapImage: CGImage?
     @Published public var fftInspection: FFTInspectionData?
     @Published public var timings: PipelineTimings = .init()
+    @Published var gridReport: GridReport?
     @Published public var periodicReport: PeriodicPatternReport?
     @Published public var isProcessing: Bool = false
     @Published public var fullResPreview: Bool = false {
@@ -239,6 +240,7 @@ public final class StudioViewModel: ObservableObject {
 
     public func scheduleLivePreview(immediate: Bool = false) {
         previewTask?.cancel()
+        gridReport = nil
         guard let previewImg = previewSourceImage, let coord = coordinator else { return }
 
         let activeParams = bypassAll ? ArtifactParameters.bypass : parameters
@@ -270,6 +272,7 @@ public final class StudioViewModel: ObservableObject {
                     self.fftInspection = fft
                 }
                 self.timings = res.timings
+                self.gridReport = res.gridReport
                 self.periodicReport = res.periodicReport
                 self.isProcessing = false
             case .failure(let err):

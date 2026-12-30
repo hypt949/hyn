@@ -93,6 +93,16 @@ final class DiagonalMatcherTests: XCTestCase {
         XCTAssertEqual(p.diagonalGrid,true)
         func render() throws -> [Float] {
             let result = try engine.process(sourceImage:input,parameters:p,generateFFTInspection:false)
+            if p.diagonalGrid == true && (p.residualStrength ?? 0) > 0 {
+                guard case let .detected(_, observed, map, _, _, _) = result.gridReport else {
+                    XCTFail("Missing grid report")
+                    return []
+                }
+                XCTAssertEqual(observed.width,64)
+                XCTAssertEqual(map?.width,input.width)
+            } else {
+                XCTAssertNil(result.gridReport)
+            }
             return try Planes(image:result.outputImage).data[0]
         }
         let enabled = try render()
@@ -114,6 +124,15 @@ final class DiagonalMatcherTests: XCTestCase {
     func testNoMatchPreservesInput() throws {
         let input = try image(512,512) { x,_ in x < 120 ? 90 : 180 }
         let out = try DiagonalMatcher.process(input)
+        var parameters = ArtifactParameters.bypass
+        parameters.residualStrength = 1
+        parameters.diagonalGrid = true
+        let engine = try ProcessingCoordinator()
+        let result = try engine.process(sourceImage:input,parameters:parameters,generateFFTInspection:false)
+        guard case .notFound = result.gridReport else { return XCTFail("Expected not found") }
+        let small = try image(128,128) { _,_ in 128 }
+        let skipped = try engine.process(sourceImage:small,parameters:parameters,generateFFTInspection:false)
+        guard case .tooSmall = skipped.gridReport else { return XCTFail("Expected size warning") }
         XCTAssertFalse(out.matched)
         XCTAssertTrue(input === out.output)
         XCTAssertNil(out.mask)

@@ -395,7 +395,7 @@ public struct ControlSidebarView: View {
             timingMs: viewModel.timings.residualMs, isEnabled: enabled
         ) {
             SliderRow(tr("제거 강도"), value: strength, in: 0...1, defaultValue: 1)
-            DiagonalGridToggle(parameters: $viewModel.parameters)
+            DiagonalGridToggle(vm: viewModel)
         }
     }
 

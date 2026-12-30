@@ -75,6 +75,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
         // Stage 0: patterns that repeat over the whole image (off unless switched on).
         let periodicStart = CFAbsoluteTimeGetCurrent()
         var stage0Image = sourceImage
+        var gridReport: GridReport?
         var periodicReport: PeriodicPatternReport?
         if let periodic = parameters.periodic, periodic.enabled {
             (stage0Image, periodicReport) = try cachedPeriodic(sourceImage, periodic)
@@ -83,9 +84,14 @@ public final class ProcessingCoordinator: @unchecked Sendable {
 
         if let strength = parameters.residualStrength, strength > 0 {
             let start = CFAbsoluteTimeGetCurrent()
+            if parameters.diagonalGrid == true { gridReport = .tooSmall }
             if parameters.diagonalGrid == true, min(stage0Image.width, stage0Image.height) >= 256 {
                 let result = try DiagonalMatcher.process(stage0Image)
+                gridReport = .notFound
                 if result.matched {
+                    gridReport = .detected(reference: result.reference, observed: result.observed,
+                                           map: result.mask, period: result.period, angle: result.angle,
+                                           repeats: result.repeatCount)
                     stage0Image = try DiagonalMatcher.blend(stage0Image, result.output, strength: strength)
                 }
             }
@@ -154,6 +160,7 @@ public final class ProcessingCoordinator: @unchecked Sendable {
             outputImage: finalImage,
             diffHeatmapImage: diff,
             fftInspection: fftInspection,
+            gridReport: gridReport,
             periodicReport: periodicReport,
             timings: timings,
             processedWidth: finalImage.width,
