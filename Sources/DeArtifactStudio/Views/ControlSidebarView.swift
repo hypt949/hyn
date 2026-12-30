@@ -221,6 +221,7 @@ public struct ControlSidebarView: View {
                     photoCard
                     }
                     if tab == .artifacts {
+                    DiagonalInspector(asset: viewModel.sourceAsset)
                     residualCard
                     periodicCard
 

@@ -1,0 +1,68 @@
+import XCTest
+@testable import DeArtifactCore
+
+final class DiagonalMatcherTests: XCTestCase {
+    private func image(_ w: Int, _ h: Int, _ pixel: (Int,Int) -> Double) throws -> CGImage {
+        var bytes = [UInt8]()
+        for y in 0..<h {
+            for x in 0..<w {
+                let value = UInt8(min(255,max(0,pixel(x,y).rounded())))
+                bytes += [value,value,value,255]
+            }
+        }
+        let provider = try XCTUnwrap(CGDataProvider(data:Data(bytes) as CFData))
+        return try XCTUnwrap(CGImage(width:w,height:h,bitsPerComponent:8,bitsPerPixel:32,
+            bytesPerRow:4*w,space:CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider:provider,decode:nil,shouldInterpolate:false,intent:.defaultIntent))
+    }
+
+    func testAdaptiveRepeatAndPhase() throws {
+        let w = 768, h = 640
+        for k in [11,14,17] {
+            let input = try image(w,h) { x,y in
+                let u = Double(x)/Double(w), v = Double(y)/Double(h)
+                let phase = Double(k)*0.73
+                var result = 120.0+20*u
+                for j in [-7,-3,1,4,9] {
+                    result += 0.55*cos(2*Double.pi*Double(k)*(u+Double(j)*v)+phase*Double(j))
+                }
+                return result
+            }
+            let out = try DiagonalMatcher.process(input)
+            XCTAssertTrue(out.matched)
+            XCTAssertEqual(out.repeatCount,k)
+            XCTAssertNotNil(out.mask)
+            let original = try Planes(image:input).data[0]
+            let cleaned = try Planes(image:out.output).data[0]
+            func error(_ samples:[Float]) -> Double {
+                var total = 0.0
+                for i in samples.indices {
+                    let delta = Double(samples[i])*255-120-20*Double(i%w)/Double(w)
+                    total += delta*delta
+                }
+                return total/Double(samples.count)
+            }
+            XCTAssertLessThan(error(cleaned),error(original)*0.8)
+        }
+    }
+
+    func testRotatedReference() throws {
+        let fit = DiagonalMatcher.Fit(x:cos(0.43)/52,y:sin(0.43)/52,u:0.32,v:0.14)
+        let input = try image(896,896) { x,y in
+            120+Double(DiagonalMatcher.tile[fit.index(x,y)])*10
+        }
+        let out = try DiagonalMatcher.process(input)
+        XCTAssertTrue(out.matched)
+        XCTAssertEqual(out.period,52,accuracy:1)
+        XCTAssertEqual(out.angle,0.43*180/Double.pi,accuracy:2)
+    }
+
+    func testNoMatchPreservesInput() throws {
+        let input = try image(512,512) { x,_ in x < 120 ? 90 : 180 }
+        let out = try DiagonalMatcher.process(input)
+        XCTAssertFalse(out.matched)
+        XCTAssertTrue(input === out.output)
+        XCTAssertNil(out.mask)
+    }
+}
