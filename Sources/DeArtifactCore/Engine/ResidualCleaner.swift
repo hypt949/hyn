@@ -8,6 +8,7 @@ public enum ResidualCleaner {
         guard strength > 0, min(w,h) >= 128 else { return image }
         var planes = try Planes(image: image)
         var changed = FlatGrid.suppress(&planes, strength: strength)
+        if !changed { changed = TextureGrid.suppress(&planes, strength: strength) }
         for channel in 0..<3 {
             let source = planes.data[channel]
             var detail = [Float](repeating: 0, count: w*h)
