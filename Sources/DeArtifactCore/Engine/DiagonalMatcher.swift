@@ -148,6 +148,19 @@ public enum DiagonalMatcher {
         return img
     }
 
+    static func blend(_ input: CGImage, _ cleaned: CGImage, strength: Float) throws -> CGImage {
+        if strength >= 1 { return cleaned }
+        var original = try Planes(image: input)
+        let target = try Planes(image: cleaned)
+        for c in 0..<3 {
+            for i in original.data[c].indices {
+                let a = original.data[c][i]
+                original.data[c][i] = a + (target.data[c][i] - a) * strength
+            }
+        }
+        return try original.makeImage()
+    }
+
     public static func process(_ image:CGImage) throws -> Result {
         let w = image.width, h = image.height
         guard min(w,h) >= 256 else { throw MatchError.tooSmall }

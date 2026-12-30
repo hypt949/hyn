@@ -83,6 +83,12 @@ public final class ProcessingCoordinator: @unchecked Sendable {
 
         if let strength = parameters.residualStrength, strength > 0 {
             let start = CFAbsoluteTimeGetCurrent()
+            if parameters.diagonalGrid == true, min(stage0Image.width, stage0Image.height) >= 256 {
+                let result = try DiagonalMatcher.process(stage0Image)
+                if result.matched {
+                    stage0Image = try DiagonalMatcher.blend(stage0Image, result.output, strength: strength)
+                }
+            }
             stage0Image = try ResidualCleaner.process(stage0Image, strength: strength)
             timings.residualMs = (CFAbsoluteTimeGetCurrent() - start) * 1000
         }

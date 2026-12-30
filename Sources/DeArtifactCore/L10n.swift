@@ -321,7 +321,7 @@ enum L10nTable {
         "해상도": ("Resolution", "解像度"),
         "미세 잔차 제거": ("Residual Clean", "微細な残差の低減"),
         "여러 영역에서 공통으로 나타나는 미세 잔차 완화": ("Reduce fine residuals shared across regions", "複数の領域に共通する微細な残差を低減"),
-        "대각선 격자 검사": ("Diagonal Grid Inspector", "斜め格子の検査"),
+        "대각선 격자 제거": ("Diagonal Grid Removal", "斜め格子の除去"),
         "기준 무늬": ("Reference", "参照模様"),
         "사진별 추정 무늬": ("Estimated tile", "推定した模様"),
         "후보 평균 · 증폭": ("Candidate average · amplified", "候補平均・強調"),

@@ -83,6 +83,34 @@ final class DiagonalMatcherTests: XCTestCase {
         XCTAssertEqual(out.angle,0.43*180/Double.pi,accuracy:2)
     }
 
+    func testResidualGridSwitch() throws {
+        let fit = DiagonalMatcher.Fit(x:cos(0.43)/52,y:sin(0.43)/52,u:0.32,v:0.14)
+        let input = try image(896,896) { x,y in
+            120+Double(DiagonalMatcher.tile[fit.index(x,y)])*10
+        }
+        let engine = try ProcessingCoordinator()
+        var p = try XCTUnwrap(ArtifactPreset.builtInPresets.first { $0.name == "Residual Clean" }).parameters
+        XCTAssertEqual(p.diagonalGrid,true)
+        func render() throws -> [Float] {
+            let result = try engine.process(sourceImage:input,parameters:p,generateFFTInspection:false)
+            return try Planes(image:result.outputImage).data[0]
+        }
+        let enabled = try render()
+        p.diagonalGrid = false
+        let disabled = try render()
+        XCTAssertTrue(enabled != disabled)
+        p.diagonalGrid = nil
+        XCTAssertTrue(try render() == disabled)
+        p.diagonalGrid = true
+        p.residualStrength = nil
+        let parentOff = try render()
+        p.diagonalGrid = false
+        XCTAssertTrue(try render() == parentOff)
+        p.diagonalGrid = true
+        p.residualStrength = 0
+        XCTAssertTrue(try render() == parentOff)
+    }
+
     func testNoMatchPreservesInput() throws {
         let input = try image(512,512) { x,_ in x < 120 ? 90 : 180 }
         let out = try DiagonalMatcher.process(input)

@@ -65,6 +65,7 @@ public struct ArtifactPreset: Codable, Equatable, Identifiable, Sendable {
             parameters: {
                 var p = ArtifactParameters.bypass
                 p.residualStrength = 1
+                p.diagonalGrid = true
                 p.periodic = .init(enabled: false)
                 return p
             }()

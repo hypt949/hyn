@@ -22,6 +22,7 @@ public struct ArtifactParameters: Codable, Equatable, Sendable {
     public var photo: PhotoSettings?
     /// Whole-image repeating pattern removal; nil (older files) means off.
     public var periodic: PeriodicPatternSettings?
+    public var diagonalGrid: Bool?
     public var residualStrength: Float?
     public var coreML: CoreMLSettings
 

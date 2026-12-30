@@ -221,7 +221,6 @@ public struct ControlSidebarView: View {
                     photoCard
                     }
                     if tab == .artifacts {
-                    DiagonalInspector(asset: viewModel.sourceAsset)
                     residualCard
                     periodicCard
 
@@ -396,6 +395,7 @@ public struct ControlSidebarView: View {
             timingMs: viewModel.timings.residualMs, isEnabled: enabled
         ) {
             SliderRow(tr("제거 강도"), value: strength, in: 0...1, defaultValue: 1)
+            DiagonalGridToggle(parameters: $viewModel.parameters)
         }
     }
 
