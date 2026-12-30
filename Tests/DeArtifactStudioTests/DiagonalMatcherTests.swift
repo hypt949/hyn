@@ -47,6 +47,31 @@ final class DiagonalMatcherTests: XCTestCase {
         }
     }
 
+    func testRefineTargetsOriginalBinsAndPreservesEdges() throws {
+        let w = 768, h = 640, k = 14
+        let input = try image(w,h) { x,y in
+            var value: Double = x < w/2 ? 50 : 190
+            for j in [-9,-5,3,6,10] {
+                let phase = Double(x)/Double(w)+Double(j*y)/Double(h)
+                value += 0.42*cos(2*Double.pi*Double(k)*phase)
+            }
+            return value
+        }
+        let source = try Planes(image:input)
+        let scan = try XCTUnwrap(AdaptiveLattice.analyze(source))
+        XCTAssertEqual(scan.count,k)
+        var initial = source
+        _ = AdaptiveLattice.apply(scan,to:&initial)
+        let result = try Planes(image:AdaptiveLattice.refine(scan,source:input,initial:initial))
+        let before = AdaptiveLattice.measure(source,count:k)
+        let after = AdaptiveLattice.measure(result,count:k)
+        let ids = before.indices.filter { before[$0].line.ratio > 2.5 }
+        XCTAssertFalse(ids.isEmpty)
+        XCTAssertLessThan(ids.map { after[$0].amplitude }.reduce(0,+),
+                          ids.map { before[$0].amplitude }.reduce(0,+)*0.5)
+        XCTAssertLessThanOrEqual(zip(source.data[0],result.data[0]).map { abs($0-$1) }.max()!,2.01/255)
+    }
+
     func testRotatedReference() throws {
         let fit = DiagonalMatcher.Fit(x:cos(0.43)/52,y:sin(0.43)/52,u:0.32,v:0.14)
         let input = try image(896,896) { x,y in

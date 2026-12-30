@@ -24,11 +24,14 @@ def residual(path):
     return np.stack([detail(x) for x in (y, rgb[:,:,0]-y, rgb[:,:,2]-y)])
 
 
+def harmonic_rows(h, k):
+    j = np.arange(1, min(21, (h//2-4)//k)+1)
+    return k*np.r_[-j,j]
+
+
 def spectrum(d, k):
     # Compare harmonics with nearby off-grid samples, at the same horizontal frequency.
-    h = d.shape[1]
-    j = np.arange(1, min(21, (h//2-4)//k)+1)
-    rows = k*np.r_[-j,j]
+    rows = harmonic_rows(d.shape[1], k)
     values = np.abs(d[:,rows[:,None]+np.arange(-3,4),k])
     return values[:,:,3]/np.maximum(values[:,:,[0,1,2,4,5,6]].mean(2), 1e-10)
 
@@ -52,8 +55,7 @@ def audit(a, b, k):
     ids = np.argsort(scores[0].ravel())[-5:]
     print("top five original ratios / same bins after",*[np.round(s.ravel()[ids],2) for s in scores])
     channels, indices = np.unravel_index(ids, scores[0].shape)
-    m = scores[0].shape[1]//2
-    rows = k*np.r_[np.arange(-m,0),np.arange(1,m+1)][indices]
+    rows = harmonic_rows(a.shape[1], k)[indices]
     coeff = [z[channels,rows,k] for z in transforms]
     print("relative amplitudes",np.round(abs(coeff[1])/np.maximum(abs(coeff[0]),1e-12),3))
     print("combined amplitude ratio",np.linalg.norm(coeff[1])/max(np.linalg.norm(coeff[0]),1e-12))

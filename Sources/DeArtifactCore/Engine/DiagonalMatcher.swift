@@ -235,7 +235,7 @@ public enum DiagonalMatcher {
             return Result(matched:true,period:Double(w)/Double(scan.count),angle:0,
                           agreement:Double(scan.score),repeatCount:scan.count,
                           reference:try gray(tile,width:side,scale:210),
-                          observed:adaptiveTile,output:try planes.makeImage(),mask:adaptiveMap)
+                          observed:adaptiveTile,output:try AdaptiveLattice.refine(scan,source:image,initial:planes),mask:adaptiveMap)
         }
         return Result(matched:matched,period:1/max(1e-12,hypot(fit.x,fit.y)),
                       angle:atan2(fit.y,fit.x)*180/Double.pi,agreement:agreements[1],
